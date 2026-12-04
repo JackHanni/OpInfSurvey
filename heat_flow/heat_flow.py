@@ -3,7 +3,6 @@ import matplotlib.pyplot as plt
 from scipy import sparse as sp
 from scipy.sparse import linalg as spla
 import matplotlib.animation as animation
-from IPython.display import Video
 
 def animate(Ss, xs, plot_title, ani_title, labels=None, ax=None):
     """
@@ -86,6 +85,7 @@ class HeatFlow:
             D: J+1 x M+1 snapshot matrix (states on rows, time on cols)
         """
         D = np.empty((len(d0), steps + 1))
+        D[:, 0] = d0
         for k in range(steps):
             D[:, k + 1] = self.A @ D[:, k]
         return D
@@ -140,7 +140,7 @@ class HeatFlow:
         window or just the final entry.
         """
         pred_evo, true_evo = self.predict(steps), self.truth(steps)
-        pred, true = (pred_evo[-1], true_evo[-1]) if last_entry else (pred_evo, true_evo)
+        pred, true = (pred_evo[:, -1], true_evo[:, -1]) if last_entry else (pred_evo, true_evo)
 
         return np.linalg.norm(pred - true) / np.linalg.norm(true)
 
