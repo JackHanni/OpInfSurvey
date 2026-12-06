@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 460" width="800" height="460"
+     font-family="'Latin Modern Math', 'STIX Two Math', 'Cambria Math', 'Times New Roman', serif"
+     font-size="16" fill="#1a1a1a">
+  <rect width="800" height="460" fill="#ffffff"/>
+
+  <!-- ============ Row 1: large gap ============ -->
+  <g>
+    <text x="40" y="26" font-size="18">Large gap <tspan font-style="italic">σ</tspan><tspan font-size="12" font-style="italic" dy="4">r</tspan><tspan dy="-4"> − </tspan><tspan font-style="italic">σ</tspan><tspan font-size="12" dy="4"><tspan font-style="italic">r</tspan>+1</tspan><tspan dy="-4">  ⟹  small ‖sin Θ‖</tspan></text>
+
+    <!-- bars: baseline y=185, 1.3 px per unit -->
+    <line x1="64" y1="185" x2="336" y2="185" stroke="#1a1a1a" stroke-width="1.2"/>
+    <g fill="#2e7d5b">
+      <rect x="80"  y="55"    width="24" height="130"/>
+      <rect x="124" y="74.5"  width="24" height="110.5"/>
+      <rect x="168" y="94"    width="24" height="91"/>
+    </g>
+    <g fill="#b9bfc6">
+      <rect x="212" y="165.5" width="24" height="19.5"/>
+      <rect x="256" y="172"   width="24" height="13"/>
+      <rect x="300" y="177.2" width="24" height="7.8"/>
+    </g>
+    <!-- gap bracket -->
+    <g stroke="#c0392b" stroke-width="1.4" fill="none">
+      <line x1="192" y1="94" x2="250" y2="94" stroke-dasharray="3 3"/>
+      <line x1="236" y1="165.5" x2="250" y2="165.5" stroke-dasharray="3 3"/>
+      <path d="M246 94 L250 94 L250 165.5 L246 165.5"/>
+    </g>
+    <text x="256" y="134" font-size="14" fill="#c0392b">gap</text>
+    <text x="180" y="203" text-anchor="middle" font-size="14" font-style="italic">σ<tspan font-size="10" dy="3">r</tspan></text>
+    <text x="224" y="203" text-anchor="middle" font-size="14"><tspan font-style="italic">σ</tspan><tspan font-size="10" dy="3"><tspan font-style="italic">r</tspan>+1</tspan></text>
+
+    <!-- subspace picture -->
+    <g transform="translate(570,115) rotate(-20)">
+      <ellipse cx="0" cy="0" rx="120" ry="18" fill="#e8f3ed" stroke="#9cc9b1" stroke-width="1"/>
+      <line x1="-140" y1="0" x2="140" y2="0" stroke="#1a1a1a" stroke-width="2"/>
+      <g transform="rotate(-6)">
+        <line x1="-140" y1="0" x2="140" y2="0" stroke="#2e7d5b" stroke-width="2" stroke-dasharray="7 4"/>
+      </g>
+      <path d="M 95 0 A 95 95 0 0 0 94.48 -9.93" fill="none" stroke="#c0392b" stroke-width="1.6"/>
+      <circle cx="0" cy="0" r="2.5" fill="#1a1a1a"/>
+    </g>
+    <text x="668" y="100" font-size="15" fill="#c0392b" font-style="italic">Θ</text>
+    <text x="436" y="178" text-anchor="end"><tspan font-style="italic">U</tspan><tspan font-size="12" font-style="italic" dy="4">r</tspan></text>
+    <text x="712" y="50"><tspan font-style="italic">U&#x302;</tspan><tspan font-size="12" font-style="italic" dy="4">r</tspan></text>
+  </g>
+
+  <line x1="30" y1="222" x2="770" y2="222" stroke="#e3e6ea" stroke-width="1"/>
+
+  <!-- ============ Row 2: small gap ============ -->
+  <g transform="translate(0,215)">
+    <text x="40" y="26" font-size="18">Small gap <tspan font-style="italic">σ</tspan><tspan font-size="12" font-style="italic" dy="4">r</tspan><tspan dy="-4"> − </tspan><tspan font-style="italic">σ</tspan><tspan font-size="12" dy="4"><tspan font-style="italic">r</tspan>+1</tspan><tspan dy="-4">  ⟹  large ‖sin Θ‖</tspan></text>
+
+    <line x1="64" y1="185" x2="336" y2="185" stroke="#1a1a1a" stroke-width="1.2"/>
+    <g fill="#2e7d5b">
+      <rect x="80"  y="55"    width="24" height="130"/>
+      <rect x="124" y="74.5"  width="24" height="110.5"/>
+      <rect x="168" y="120"   width="24" height="65"/>
+    </g>
+    <g fill="#b9bfc6">
+      <rect x="212" y="130.4" width="24" height="54.6"/>
+      <rect x="256" y="159"   width="24" height="26"/>
+      <rect x="300" y="172"   width="24" height="13"/>
+    </g>
+    <g stroke="#c0392b" stroke-width="1.4" fill="none">
+      <line x1="192" y1="120" x2="250" y2="120" stroke-dasharray="3 3"/>
+      <line x1="236" y1="130.4" x2="250" y2="130.4" stroke-dasharray="3 3"/>
+      <path d="M246 120 L250 120 L250 130.4 L246 130.4"/>
+    </g>
+    <text x="256" y="112" font-size="14" fill="#c0392b">gap</text>
+    <text x="180" y="203" text-anchor="middle" font-size="14" font-style="italic">σ<tspan font-size="10" dy="3">r</tspan></text>
+    <text x="224" y="203" text-anchor="middle" font-size="14"><tspan font-style="italic">σ</tspan><tspan font-size="10" dy="3"><tspan font-style="italic">r</tspan>+1</tspan></text>
+
+    <g transform="translate(570,115) rotate(-20)">
+      <ellipse cx="0" cy="0" rx="95" ry="55" fill="#e8f3ed" stroke="#9cc9b1" stroke-width="1"/>
+      <line x1="-140" y1="0" x2="140" y2="0" stroke="#1a1a1a" stroke-width="2"/>
+      <g transform="rotate(-28)">
+        <line x1="-120" y1="0" x2="120" y2="0" stroke="#2e7d5b" stroke-width="2" stroke-dasharray="7 4"/>
+      </g>
+      <path d="M 80 0 A 80 80 0 0 0 70.64 -37.56" fill="none" stroke="#c0392b" stroke-width="1.6"/>
+      <circle cx="0" cy="0" r="2.5" fill="#1a1a1a"/>
+    </g>
+    <text x="668" y="66" font-size="15" fill="#c0392b" font-style="italic">Θ</text>
+    <text x="436" y="178" text-anchor="end"><tspan font-style="italic">U</tspan><tspan font-size="12" font-style="italic" dy="4">r</tspan></text>
+    <text x="638" y="14"><tspan font-style="italic">U&#x302;</tspan><tspan font-size="12" font-style="italic" dy="4">r</tspan></text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="13" fill="#555">
+    <line x1="470" y1="446" x2="494" y2="446" stroke="#1a1a1a" stroke-width="2"/>
+    <text x="500" y="450">true subspace</text>
+    <line x1="600" y1="446" x2="624" y2="446" stroke="#2e7d5b" stroke-width="2" stroke-dasharray="7 4"/>
+    <text x="630" y="450">from <tspan font-style="italic">X</tspan> + <tspan font-style="italic">E</tspan> (same ‖<tspan font-style="italic">E</tspan>‖)</text>
+  </g>
+</svg>
