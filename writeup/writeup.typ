@@ -72,31 +72,26 @@ Eckart--Young theorem, it is the best rank-$r$ subspace for the snapshots in the
 with projection error $norm(X - V V^top X)_F^2 = display(sum_(i > r)) sigma_i^2$. The reduced state is
 $hat(x) = V^top x in RR^r$.
 
-== Reduced model
-For a FOM with a quadratic nonlinearity, $dot(x) = A x + H (x times.o x)$, Galerkin
-projection gives a reduced model of the same form,
-$
-  dot(hat(x)) = hat(A) hat(x) + hat(H) (hat(x) times.o hat(x)),
-  quad hat(A) = V^top A V, quad hat(H) = V^top H (V times.o V).
-$ <eq:rom>
-OpInf keeps the form of @eq:rom but does not use $A$ or $H$, hence it is non-intrusive. Because
-$hat(x) times.o hat(x)$ repeats each product $hat(x)_i hat(x)_j$ twice, we use the
-$r(r+1)/2$ distinct products, written $c(hat(x))$.
-
-The ROM time derivatives $dot(hat(x))_k$ can be obtained by projecting the FOM time derivatives, $V^top f(x_k)$, or from finite differences of the reduced snapshots. The former requires access to the FOM $dot(x)$ snapshots, and results in unresolved-scale error which makes the least-squares problem inconsistent. The latter needs only the snapshots, but numerical differentiation adds an $O(Delta t^2)$ truncation error and $O(1/(Delta t))$ noise amplification. 
-
-== The least-squares problem
-Given reduced snapshots $hat(x)_k = V^top x(t_k)$ and their time derivatives
-$dot(hat(x))_k$, OpInf solves
+== Learning the reduced operators
+OpInf chooses the form of the reduced model: a sum of known functions of $hat(x)$, each multiplied
+by an unknown operator, for example $hat(F) hat(x)$ for a linear model. The unknown operators are
+collected in $hat(O)$ and fitted to the reduced snapshot data by least squares,
 $
   min_(hat(O)) norm(D hat(O)^top - R)_F^2 + lambda norm(hat(O))_F^2,
-  quad D = mat(hat(x)_1^top, c(hat(x)_1)^top; dots.v, dots.v; hat(x)_K^top, c(hat(x)_K)^top),
-  quad R = mat(dot(hat(x))_1^top; dots.v; dot(hat(x))_K^top),
 $ <eq:ls>
-for $hat(O) = [hat(A) med hat(H)]$. The data matrix $D in RR^(K times p)$ has
-$p = r + r(r+1)/2$ columns, so its size and conditioning change quickly with $r$. The problem
-splits into $r$ independent least-squares problems $min_x norm(D x - b)_2$, one per row of
-$hat(O)$, and it is enough to analyze one.
+where row $k$ of the data matrix $D$ holds the model's terms evaluated at the $k$-th reduced
+snapshot, and row $k$ of $R$ holds what the model should produce there (the next reduced state or
+the reduced time derivative).
+
+The term with $lambda >= 0$ is Tikhonov regularization @hansen1998. It is needed
+when the unregularized problem has no unique or no reliable solution: when $D$ is underdetermined
+(wide, with fewer snapshots than unknowns, $K < p$), or when it is ill-conditioned (numerically
+rank-deficient, $kappa(D) epsilon gt.tilde 1$). Otherwise $lambda = 0$.
+
+The operators enter linearly, so this is a linear least-squares problem even when the model is
+nonlinear in $hat(x)$, and it never uses the FOM's operators, so OpInf is non-intrusive. The
+squared Frobenius norm splits into $r$ independent least-squares problems
+$min_(hat(o)) norm(D hat(o)^top - b)_2$, one per row of $hat(O)$.
 
 // ================================================================== 3
 = Heat diffusion <sec:heat>
@@ -141,7 +136,7 @@ $hat(x)_(k+1) = hat(F) hat(x)_k$, and OpInf fits it by least squares,
 $
   hat(F) = op("arg min", limits: #true)_(hat(F)) norm(hat(F) hat(X)_0 - hat(X)_1)_F.
 $
-Unlike the continuous-time model of @sec:opinf, this needs no time derivatives. Transposed, it reads
+Because the model is discrete in time, no time derivatives are needed. Transposed, it reads
 $hat(X)_0^top hat(F)^top = hat(X)_1^top$, which splits as in @sec:opinf into $r$ least-squares
 problems, one per column of $hat(F)^top$, each with $r$ unknowns (@fig:opinf-lstsq).
 
@@ -211,5 +206,74 @@ training bases are no longer sufficient.]
 
 #todo[experiments: GAD-type decomposition of the above relation for the extension, showing where
 the error comes from; also under noise injection.]
+
+= Burgers' equation <sec:burgers>
+
+Burgers' equation introduces a quadratic nonlinearity into the heat equation, given by
+$
+  u_t + u u_w = nu u_(w w).
+$
+The new term $u u_w$ is nonlinear advection: it transports the solution and steepens it into a
+front, while the viscous term $nu u_(w w)$ damps it. It is a simple model for turbulence.
+We generate our ground-truth data numerically by integrating the semi-discrete model
+$
+  dot(x) = nu A x + H(x times.o x)
+$
+with explicit RK4, so that $x_(k+1) = F(x_k)$, where $F$ is one RK4 step. $A$ is the matrix of
+@sec:heat, so $nu A$ approximates $nu u_(w w)$, and $H$ is constructed such that $(-H(x times.o x))_i$ approximates the product of $u$ and its first spatial derivative at $w_i$ via central differences:
+$
+  u u_w(w_i, t) approx u(w_i, t) (u(w_(i+1), t) - u(w_(i-1), t)) / (2 Delta w).
+$
+
+*Reduced model.* Galerkin projection of the semi-discrete model gives a reduced model of the same
+quadratic form,
+$
+  dot(hat(x)) = hat(A) hat(x) + hat(H) (hat(x) times.o hat(x)),
+  quad hat(A) = nu V^top A V, quad hat(H) = V^top H (V times.o V).
+$ <eq:rom>
+OpInf keeps the form of @eq:rom but does not use $A$ or $H$. Because $hat(x) times.o hat(x)$
+repeats each product $hat(x)_i hat(x)_j$ twice, we use the $r(r+1)/2$ distinct products, written
+$c(hat(x))$. The least-squares problem @eq:ls then has
+$
+  D = mat(hat(x)_1^top, c(hat(x)_1)^top; dots.v, dots.v; hat(x)_K^top, c(hat(x)_K)^top),
+  quad R = mat(dot(hat(x))_1^top; dots.v; dot(hat(x))_K^top),
+  quad hat(O) = [hat(A) med hat(H)],
+$
+so $D in RR^(K times p)$ has $p = r + r(r+1)/2$ columns, and its size and conditioning change
+quickly with $r$.
+
+*Time derivatives.* Unlike the discrete-time heat model, this continuous-time model needs the ROM
+time derivatives $dot(hat(x))_k$. This is because chose RK4 for the time integration. They can be obtained by projecting the FOM time derivatives, $V^top f(x_k)$, or from finite differences of the reduced snapshots. The former requires access to the FOM $dot(x)$ snapshots, and results in unresolved-scale error which makes the least-squares problem inconsistent. The latter needs only the snapshots, but numerical differentiation adds an $O(Delta t^2)$ truncation error and $O(1/(Delta t))$ noise amplification. Since we want to leverage the non-intrusiveness of OpInf, we use RK4 finite differences on the ROM.
+
+*Recovery.* With re-projected data $V^top f(V hat(x)_k)$ the problem is consistent, and OpInf
+recovers the Galerkin operators to $10^(-14)$ for $r <= 3$. With projected FOM derivatives, the
+closure error moves them $O(1)$ away (@fig:burgers, left).
+
+*Conditioning.* The quadratic columns make $kappa(D)$ far larger than heat's $sigma_1 slash sigma_r$:
+$1.3 times 10^(13)$ at $r = 6$, and past $1 slash epsilon$ at $r = 7$ (@fig:burgers, right). So $D$
+is numerically rank-deficient even though it is tall.
+
+*Solvers.* QR and the SVD stay backward stable, with errors near $epsilon kappa(D)$. The normal
+equations square $kappa(D)$, and Cholesky fails for $r >= 6$.
+
+*Regularization.* Here $lambda > 0$ is essential. At $r = 15$, a stability-based choice of $lambda$
+predicts best (error $4 times 10^(-2)$); GCV picks $lambda = 10^(-12)$ and fails (error $4.7$).
+
+*ROM stability.* Unlike for heat, nothing keeps the learned quadratic ROM bounded: $hat(A)$ loses
+its dissipation, and long predictions blow up.
+
+*More data.* Training on four initial conditions lowers $kappa(D)$ by $10^3$ to $10^(11)$, and the
+prediction error at $r = 15$ from $4 times 10^(-2)$ to $10^(-5)$.
+
+#figure(
+  grid(
+    columns: 2,
+    gutter: 1em,
+    image("/analysis/output/q1_operator_recovery.png"),
+    image("/analysis/output/q2_conditioning.png"),
+  ),
+  caption: [Left: error of the learned operators against Galerkin, for three sources of time
+    derivatives. Right: $kappa(D)$ against $r$.],
+) <fig:burgers>
 
 #bibliography("refs.bib", style: "ieee")
