@@ -1,0 +1,5 @@
+# This file is used internally by FFMPEG.
+file 'file:/Users/jackson/Documents/GitHub/manim/OpInf/media/videos/opinf_heat/480p15/partial_movie_files/Part1HeatBar/uncached_00000.mp4'
+file 'file:/Users/jackson/Documents/GitHub/manim/OpInf/media/videos/opinf_heat/480p15/partial_movie_files/Part1HeatBar/uncached_00001.mp4'
+file 'file:/Users/jackson/Documents/GitHub/manim/OpInf/media/videos/opinf_heat/480p15/partial_movie_files/Part1HeatBar/uncached_00002.mp4'
+file 'file:/Users/jackson/Documents/GitHub/manim/OpInf/media/videos/opinf_heat/480p15/partial_movie_files/Part1HeatBar/uncached_00003.mp4'
