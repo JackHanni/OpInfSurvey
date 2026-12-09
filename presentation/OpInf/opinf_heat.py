@@ -1255,16 +1255,17 @@ class FramePlayer:
 
 
 # --- numbers transcribed from OpInfBurger/einstein/output/sxs_log.txt -----------
+# (discrete-time OpInf: x̂_(k+1) = Â x̂_k (+ Ĥ c(x̂_k)) at Δt = 0.5 M; QNM rates are log(μ)/Δt)
 KERR_QNM = complex(-0.0858, 0.5584)
-INSP_LIN = {2: 9.66e-1, 4: 9.42e-1, 6: 9.39e-1, 8: 9.39e-1, 10: 9.39e-1, 12: 9.39e-1}     # pred err
-INSP_QUAD = {2: 9.77e-1, 4: 9.70e-1, 6: 3.93e-1, 8: np.inf, 10: np.inf}
+INSP_LIN = {2: 9.46e-1, 4: 9.48e-1, 6: 9.46e-1, 8: 9.46e-1, 10: 9.46e-1, 12: 9.46e-1}     # pred err
+INSP_QUAD = {2: 9.57e-1, 4: 9.59e-1, 6: 3.19e-1, 8: 7.42e-1, 10: np.inf}
 INSP_FLOOR = {2: 4.21e-2, 4: 2.99e-2, 6: 1.05e-2, 8: 3.41e-3, 10: 2.60e-3, 12: 2.30e-3}
-RD_CLOSEST = {2: (-0.0809, 0.5451), 4: (-0.0827, 0.5457), 6: (-0.0843, 0.5461), 8: (-0.0736, 0.5557),
-              10: (-0.0753, 0.5543), 12: (-0.0768, 0.5417), 14: (-0.0760, 0.5538), 16: (-0.0772, 0.5514),
-              18: (-0.0774, 0.5521), 20: (-0.0783, 0.5507)}
+RD_CLOSEST = {2: (-0.0865, 0.5455), 4: (-0.0832, 0.5465), 6: (-0.0837, 0.5474), 8: (-0.0779, 0.5572),
+              10: (-0.0782, 0.5557), 12: (-0.0845, 0.5561), 14: (-0.0805, 0.5549), 16: (-0.0782, 0.5515),
+              18: (-0.0787, 0.5515), 20: (-0.0789, 0.5510)}
 SWEEP_START = [0, 5, 10, 15, 20, 25, 30]
-SWEEP_R2 = [2.18e-1, 1.53e-1, 9.28e-2, 4.98e-2, 2.52e-2, 1.38e-2, 7.87e-3]
-SWEEP_R16 = [1.53e-1, 9.59e-2, 5.81e-2, 3.41e-2, 1.96e-2, 1.29e-2, 8.09e-3]
+SWEEP_R2 = [2.11e-1, 1.44e-1, 8.34e-2, 4.66e-2, 2.29e-2, 1.30e-2, 7.58e-3]
+SWEEP_R16 = [1.49e-1, 8.72e-2, 5.10e-2, 3.12e-2, 1.82e-2, 1.22e-2, 7.87e-3]
 LIN_COLOR, QUAD_COLOR = BLUE_C, ORANGE
 
 
@@ -1313,7 +1314,9 @@ def error_vs_r_figure():
     for r in [r for r in INSP_QUAD if not np.isfinite(INSP_QUAD[r])]:
         blow.add(Arrow(ax.c2p(r, 2.5), ax.c2p(r, 9.5), buff=0, color=QUAD_COLOR, stroke_width=4,
                        max_tip_length_to_length_ratio=0.35))
-    blow.add(DashedLine(ax.c2p(6, INSP_QUAD[6]), blow[0].get_start(), color=QUAD_COLOR, stroke_width=3))
+    last_finite = rq[-1]          # dashed link from the last finite quadratic point to the arrow
+    blow.add(DashedLine(ax.c2p(last_finite, INSP_QUAD[last_finite]), blow[0].get_start(),
+                        color=QUAD_COLOR, stroke_width=3))
     blow_lbl = Tex("blew up", font_size=26, color=QUAD_COLOR).next_to(blow[1], RIGHT, buff=0.15)
     floor = DashedVMobject(VMobject().set_points_as_corners(
         [ax.c2p(r, v) for r, v in INSP_FLOOR.items()]), num_dashes=40).set_stroke(GRAY_B, 2.5)
@@ -1359,12 +1362,137 @@ def qnm_figure():
                 right=VGroup(axR, xr, yr, tR), sweep=VGroup(r2, r16, legR))
 
 
+# --- inspiral waveforms, exported by OpInfBurger/einstein/export_inspiral_slide_data.jl --------
+# columns: t, Re h22 (true, linear r = 6, quadratic r = 6), relative error (linear, quadratic)
+INSP_TRACE = np.loadtxt(ASSETS / "inspiral_r6.csv", delimiter=",", comments="#")
+INSP_T_TRAIN_END = 3500.0
+
+
+def inspiral_trace_figure():
+    """Manim remake of inspiral_h22.png, built to be drawn live: waveforms on top, the error of
+    each ROM below, both swept left to right by a shared time tracker."""
+    t_data = INSP_TRACE[:, 0]
+    t_start, t_end = t_data[0], t_data[-1]
+    top = Axes(x_range=[t_start, t_end, 50], y_range=[-0.25, 0.25, 0.1], x_length=11, y_length=2.8,
+               axis_config={"stroke_color": GRAY_B, "stroke_width": 2, "include_tip": False, "font_size": 22},
+               x_axis_config={"numbers_to_include": []},
+               y_axis_config={"numbers_to_include": [-0.2, 0, 0.2],
+                              "decimal_number_config": {"num_decimal_places": 1}},
+               ).move_to(UP * 1.75)
+    bottom = log_axes([t_start, t_end, 50], [-3, 1], 11, 1.8,
+                      [3300, 3350, 3400, 3450, 3500, 3550, 3600]).next_to(top, DOWN, buff=0.35)
+    bottom.align_to(top, LEFT)
+    y_top = MathTex(r"\mathrm{Re}\, h_{22}", font_size=28).rotate(PI / 2).next_to(top.y_axis, LEFT, buff=0.6)
+    y_bot = Tex("relative error", font_size=24).rotate(PI / 2).next_to(bottom.y_axis, LEFT, buff=0.75)
+    x_bot = Tex("$t$ ($M$)", font_size=26).next_to(bottom.x_axis, DOWN, buff=0.45)
+
+    # training window: shaded band through both panels, and its end marked
+    band_left, band_right = top.c2p(t_start, 0)[0], top.c2p(INSP_T_TRAIN_END, 0)[0]
+    band_top, band_bottom = top.get_top()[1], bottom.c2p(t_start, 1e-3)[1]
+    band = Rectangle(width=band_right - band_left, height=band_top - band_bottom, stroke_width=0,
+                     fill_color=GRAY, fill_opacity=0.18).move_to(
+        [(band_left + band_right) / 2, (band_top + band_bottom) / 2, 0])
+    train_end = DashedLine([band_right, band_top, 0], [band_right, band_bottom, 0],
+                           color=GRAY_B, stroke_width=2, dash_length=0.08)
+    train_lbl = Tex("training", font_size=24, color=GRAY_A).next_to(band, UP, buff=0.08)
+    pred_lbl = Tex("prediction", font_size=24, color=GRAY_A).move_to(
+        [(band_right + top.c2p(t_end, 0)[0]) / 2, train_lbl.get_y(), 0])
+
+    def full_curve(ax, ys, color, width):
+        return VMobject(stroke_color=color, stroke_width=width).set_points_as_corners(
+            [ax.c2p(t, y) for t, y in zip(t_data, ys)])
+
+    # the true waveform is drawn thick and underneath, so it shows as a white edge where a ROM matches it
+    waves = [full_curve(top, INSP_TRACE[:, 1], WHITE, 7),
+             full_curve(top, INSP_TRACE[:, 2], LIN_COLOR, 3),
+             full_curve(top, INSP_TRACE[:, 3], QUAD_COLOR, 3)]
+    errors = [full_curve(bottom, np.clip(INSP_TRACE[:, 4], 1e-3, 10), LIN_COLOR, 3),
+              full_curve(bottom, np.clip(INSP_TRACE[:, 5], 1e-3, 10), QUAD_COLOR, 3)]
+    leg = legend([(WHITE, "true (SXS)", False), (LIN_COLOR, "OpInf linear, $r = 6$", False),
+                  (QUAD_COLOR, "OpInf quadratic, $r = 6$", False)], font_size=24)
+    leg.arrange(RIGHT, buff=1.1).next_to(top, UP, buff=0.45)     # wide gaps leave room for the live readouts
+    leg.shift(LEFT * 0.4)
+    return dict(axes=VGroup(top, bottom, y_top, y_bot, x_bot), band=VGroup(band, train_end, train_lbl, pred_lbl),
+                legend=leg, top=top, bottom=bottom, waves=waves, errors=errors, t_range=(t_start, t_end))
+
+
 class Part9Einstein(OpInfBase):
     def construct(self):
         self.part9()
 
     def caption(self, tex, font_size=30):
         return Tex(tex, font_size=font_size).to_edge(DOWN, buff=0.4)
+
+    def inspiral_trace(self):
+        """Two clicks: set up the axes, then sweep a 'now' line left to right while the true
+        waveform, both ROMs and their errors are drawn up to it, with live error readouts in the
+        legend. Returns everything on screen, for the caller to fade out."""
+        f = inspiral_trace_figure()
+        top, bottom = f["top"], f["bottom"]
+        t_data = INSP_TRACE[:, 0]
+        t_start, t_end = f["t_range"]
+        now = ValueTracker(t_start)
+
+        def fraction():
+            return max((now.get_value() - t_start) / (t_end - t_start), 1e-4)
+
+        # curves revealed up to the tracker (pointwise_become_partial, so the partial curve is exact)
+        shown = VGroup()
+        for full in f["waves"] + f["errors"]:
+            part = full.copy().pointwise_become_partial(full, 0, 1e-4)
+            part.add_updater(lambda m, full=full: m.pointwise_become_partial(full, 0, fraction()))
+            shown.add(part)
+
+        # glowing head dot on each curve
+        def value_at(column):
+            return np.interp(now.get_value(), t_data, INSP_TRACE[:, column])
+
+        heads = VGroup()
+        for ax, column, color in ((top, 1, WHITE), (top, 2, LIN_COLOR), (top, 3, QUAD_COLOR),
+                                  (bottom, 4, LIN_COLOR), (bottom, 5, QUAD_COLOR)):
+            glow = Dot(radius=0.16, color=color, fill_opacity=0.3)
+            core = Dot(radius=0.06, color=color)
+            head = VGroup(glow, core)
+
+            def follow(m, ax=ax, column=column):
+                value = value_at(column) if ax is top else np.clip(value_at(column), 1e-3, 10)
+                m.move_to(ax.c2p(now.get_value(), value))
+
+            head.add_updater(follow)
+            heads.add(head)
+
+        # 'now' line through both panels
+        line_top, line_bottom = top.get_top()[1], bottom.c2p(t_start, 1e-3)[1]
+        now_line = Line(UP, DOWN, color=GRAY_A, stroke_width=1.5)
+        now_line.add_updater(lambda m: m.put_start_and_end_on(
+            [top.c2p(now.get_value(), 0)[0], line_top, 0], [top.c2p(now.get_value(), 0)[0], line_bottom, 0]))
+
+        # live error readouts next to the linear and quadratic legend entries
+        readouts = VGroup()
+        for legend_row, column, color in ((f["legend"][1], 4, LIN_COLOR), (f["legend"][2], 5, QUAD_COLOR)):
+            number = DecimalNumber(100 * value_at(column), num_decimal_places=0, unit=r"\%",
+                                   font_size=26, color=color).next_to(legend_row, RIGHT, buff=0.2)
+
+            def update_number(m, legend_row=legend_row, column=column):
+                m.set_value(100 * value_at(column))
+                m.next_to(legend_row, RIGHT, buff=0.2)
+
+            number.add_updater(update_number)
+            readouts.add(number)
+
+        cap = self.caption(r"Inspiral, $r = 6$: linear misses the chirp; quadratic tracks it, then drifts")
+        self.play(Create(top.x_axis), Create(top.y_axis), Create(bottom.x_axis), Create(bottom.y_axis),
+                  FadeIn(VGroup(*f["axes"][2:], *bottom[2:])), FadeIn(f["band"]), FadeIn(f["legend"]),
+                  FadeIn(cap))
+        self.next_slide()
+
+        self.add(shown, now_line, heads)
+        self.play(FadeIn(readouts, run_time=0.3))
+        self.play(now.animate.set_value(t_end), run_time=6, rate_func=linear)
+        self.wait(0.3)
+        for mob in (*shown, now_line, *heads, *readouts):
+            mob.clear_updaters()
+        return Group(f["axes"], f["band"], f["legend"], shown, now_line, heads, readouts, cap)
 
     def part9(self):
         # --- 1. the equations ---------------------------------------------------
@@ -1375,17 +1503,13 @@ class Part9Einstein(OpInfBase):
         self.play(FadeIn(title), Write(efe))
         self.play(FadeIn(defn, shift=0.2 * UP))
         self.next_slide()
-        vac = MathTex(r"G_{\mu\nu}", "=", "0", font_size=72).move_to(efe)
-        cap1 = self.caption(r"In vacuum: a nonlinear PDE system for the spacetime metric $g_{\mu\nu}$")
-        self.play(TransformMatchingTex(efe, vac), FadeIn(cap1))
-        self.next_slide()
 
         # --- 2. the merger ----------------------------------------------------------
-        self.play(FadeOut(VGroup(title, vac, defn, cap1)))
+        self.play(FadeOut(VGroup(title, efe, defn)))
         merger = FramePlayer("merger")
         merger.mob.width = 11.5
         merger.mob.move_to(UP * 0.35)
-        cap2 = self.caption(r"SXS:BBH:0305, a published numerical-relativity simulation (GW150914-like)")
+        cap2 = self.caption(r"A published simulation of two black holes merging")
         self.play(FadeIn(merger.mob), FadeIn(cap2))
         self.next_slide()
         self.play(merger.play_anim())
@@ -1398,7 +1522,7 @@ class Part9Einstein(OpInfBase):
         state = MathTex(r"x(t) = \begin{bmatrix} \mathrm{Re}\, h_{\ell m}(t) \\ \mathrm{Im}\, h_{\ell m}(t) \end{bmatrix}"
                         r"\in \mathbb{R}^{140}", font_size=40)
         snaps = MathTex(r"X_0 = \begin{bmatrix} x_1 & \cdots & x_k \end{bmatrix}, \qquad "
-                        r"X_1 = \dot{X}_0 = \begin{bmatrix} \dot{x}_1 & \cdots & \dot{x}_k \end{bmatrix}",
+                        r"X_1 = \begin{bmatrix} x_2 & \cdots & x_{k+1} \end{bmatrix}",
                         font_size=40)
         lin = MathTex(r"\text{linear:}\quad \tilde{X}_1 \approx \hat{A}\, \tilde{X}_0", font_size=42)
         quad = MathTex(r"\text{quadratic:}\quad \tilde{X}_1 \approx "
@@ -1414,14 +1538,8 @@ class Part9Einstein(OpInfBase):
         self.play(Write(quad))
         self.next_slide()
 
-        # --- 4. the inspiral: linear vs quadratic ----------------------------------------
+        # --- 4. true vs OpInf video, then the inspiral: linear vs quadratic ----------------
         self.play(FadeOut(VGroup(state, h_note, snaps, lin, quad)))
-        h22 = figure("inspiral_h22.png", height=6.4).move_to(UP * 0.15)
-        cap4 = self.caption(r"Inspiral, $r = 6$: the linear model can't follow the chirp; the quadratic one can")
-        self.play(FadeIn(h22), FadeIn(cap4))
-        self.next_slide()
-
-        self.play(FadeOut(h22), FadeOut(cap4))
         opinf = FramePlayer("opinf")
         opinf.mob.width = 13.6
         self.play(FadeIn(opinf.mob))
@@ -1432,8 +1550,12 @@ class Part9Einstein(OpInfBase):
 
         opinf.mob.clear_updaters()
         self.play(FadeOut(opinf.mob))
+        trace = self.inspiral_trace()
+        self.next_slide()
+
+        self.play(FadeOut(trace))
         f = error_vs_r_figure()
-        cap5 = self.caption(r"Past $r = 6$ the quadratic fit is ill-conditioned ($\kappa \approx 10^{10}$) and blows up")
+        cap5 = self.caption(r"Past $r = 6$ the quadratic fit is ill-conditioned; by $r = 10$ it blows up")
         self.play(Create(f["axes"][0]), FadeIn(f["axes"][1:]), FadeIn(f["legend"]))
         self.play(Create(f["floor"]), Create(f["lin"][0]), FadeIn(f["lin"][1]), run_time=1.5)
         self.play(Create(f["quad"][0]), FadeIn(f["quad"][1]), run_time=1.2)
