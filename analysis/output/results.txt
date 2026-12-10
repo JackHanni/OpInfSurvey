@@ -52,23 +52,23 @@ matrix). See Q6 for what more trajectories do.
 
 == Q3  Solvers on a consistent problem with known answer (re-projected data, λ = 0) ==
    r       κ(D)       err NE       err QR      err SVD       t NE       t QR      t SVD
-   2   1.14e+03     4.63e-13     6.79e-15     6.05e-15    5.0e-06    2.1e-05    2.4e-05
-   3   5.07e+04     3.10e-10     1.35e-13     4.04e-14    1.0e-05    7.0e-05    1.0e-04
-   4   9.16e+06     1.80e-06     1.75e-11     6.85e-12    2.4e-05    1.2e-04    1.9e-04
-   5   1.66e+10          NaN     1.81e-08     1.55e-08        NaN    2.0e-04    3.1e-04
-   6   1.49e+13          NaN     7.79e-06     6.80e-06        NaN    3.4e-04    5.4e-04
-   7   5.50e+16          NaN     1.75e-02     3.39e-01        NaN    3.3e-04    7.1e-04
-   8   2.88e+18          NaN     1.46e+00     6.61e-01        NaN    5.3e-04    1.3e-03
-   9   7.54e+19          NaN     1.76e+01     9.38e-01        NaN    6.9e-04    1.7e-03
-  10   3.09e+20          NaN     6.85e+01     9.72e-01        NaN    8.4e-04    2.3e-03
-  11   3.78e+21          NaN     6.07e+02     9.86e-01        NaN    1.0e-03    3.2e-03
-  12   3.90e+22          NaN     3.88e+03     9.91e-01        NaN    1.2e-03    4.2e-03
-  13   6.07e+23          NaN     7.39e+04     9.94e-01        NaN    1.4e-03    5.4e-03
-  14   4.79e+24          NaN     4.24e+05     9.95e-01        NaN    1.7e-03    5.6e-03
-  15   1.28e+25          NaN     2.82e+06     9.97e-01        NaN    2.0e-03    6.5e-03
-  16   1.56e+26          NaN     6.63e+07     9.98e-01        NaN    2.1e-03    7.7e-03
-  17   3.24e+27          NaN     1.91e+09     9.98e-01        NaN    2.2e-03    7.7e-03
-  18   2.93e+29          NaN     5.57e+10     9.99e-01        NaN    2.1e-03    8.3e-03
+   2   1.14e+03     4.63e-13     6.79e-15     6.05e-15    3.5e-06    1.7e-05    1.8e-05
+   3   5.07e+04     3.10e-10     1.35e-13     4.04e-14    7.4e-06    3.4e-05    5.2e-05
+   4   9.16e+06     1.80e-06     1.75e-11     6.85e-12    1.5e-05    1.3e-04    2.1e-04
+   5   1.66e+10          NaN     1.81e-08     1.55e-08        NaN    2.2e-04    2.7e-04
+   6   1.49e+13          NaN     7.79e-06     6.80e-06        NaN    2.6e-04    4.4e-04
+   7   5.50e+16          NaN     1.75e-02     3.39e-01        NaN    3.3e-04    6.7e-04
+   8   2.88e+18          NaN     1.46e+00     6.61e-01        NaN    4.2e-04    1.1e-03
+   9   7.54e+19          NaN     1.76e+01     9.38e-01        NaN    5.3e-04    1.2e-03
+  10   3.09e+20          NaN     6.85e+01     9.72e-01        NaN    5.3e-04    1.7e-03
+  11   3.78e+21          NaN     6.07e+02     9.86e-01        NaN    8.0e-04    2.4e-03
+  12   3.90e+22          NaN     3.88e+03     9.91e-01        NaN    7.4e-04    3.4e-03
+  13   6.07e+23          NaN     7.39e+04     9.94e-01        NaN    8.9e-04    4.2e-03
+  14   4.79e+24          NaN     4.24e+05     9.95e-01        NaN    1.1e-03    4.5e-03
+  15   1.28e+25          NaN     2.82e+06     9.97e-01        NaN    1.3e-03    4.8e-03
+  16   1.56e+26          NaN     6.63e+07     9.98e-01        NaN    1.4e-03    5.7e-03
+  17   3.24e+27          NaN     1.91e+09     9.98e-01        NaN    1.6e-03    6.4e-03
+  18   2.93e+29          NaN     5.57e+10     9.99e-01        NaN    1.7e-03    7.5e-03
 normal equations: Cholesky failed (DᵀD not numerically positive definite) for 14 value(s) of r
 Backward-stable QR and SVD give errors ~ ε·κ(D); forming DᵀD squares the
 condition number, so the normal equations lose about twice as many digits
@@ -87,6 +87,25 @@ GCV and the L-curve only look at the regression; the stability criterion
 looks at the ROM it produces (using training data only), which is what
 actually matters for prediction.
 
+== Q4b  The three λ selection rules for every r (prediction error, 2 < t ≤ 4) ==
+   r | λ L-curve        pred |     λ GCV        pred |    λ stab        pred |   POD floor
+   2 |   3.2e-12    9.61e-02 |   1.8e-03    9.59e-02 |   1.0e-01    9.07e-02 |    7.95e-02
+   3 |   5.6e-12         Inf |   3.2e-06         Inf |   5.6e-04    7.94e-02 |    1.38e-02
+   4 |   3.2e-12         Inf |   3.2e-12         Inf |   1.8e-06    1.23e-02 |    8.55e-03
+   5 |   1.0e-09         Inf |   1.0e-12         Inf |   5.6e-05    3.35e-02 |    1.51e-03
+   6 |   3.2e-12         Inf |   1.0e-12         Inf |   3.2e-03    4.81e-02 |    6.87e-04
+   7 |   1.8e-07         Inf |   1.0e-12    3.29e-02 |   1.0e-12    3.29e-02 |    1.43e-04
+   8 |   1.8e-07    2.50e+00 |   1.0e-12    1.13e+00 |   1.8e-03    4.50e-02 |    4.16e-05
+   9 |   3.2e-09         Inf |   1.0e-12    2.95e+00 |   1.8e-03    4.50e-02 |    9.81e-06
+  10 |   1.8e-09    1.42e+00 |   1.0e-12    2.89e+00 |   3.2e-11    5.23e-02 |    2.33e-06
+  11 |   1.8e-03    4.50e-02 |   1.0e-12    8.13e-03 |   1.0e-12    8.13e-03 |    4.61e-07
+  12 |   1.8e-03    4.50e-02 |   1.0e-12    2.53e-03 |   1.8e-12    1.93e-03 |    1.01e-07
+  13 |   1.8e-03    4.50e-02 |   1.0e-12    3.15e-03 |   1.0e-12    3.15e-03 |    2.63e-08
+  14 |   1.8e-03    4.50e-02 |   1.0e-12    5.70e-04 |   3.2e-12    7.85e-04 |    5.86e-09
+  15 |   1.8e-03    4.50e-02 |   1.0e-12    4.41e-04 |   1.8e-12    5.60e-04 |    1.57e-09
+  16 |   1.8e-03    4.50e-02 |   1.0e-12    4.34e-04 |   1.8e-12    5.56e-04 |    3.69e-10
+  17 |   1.8e-03    4.50e-02 |   1.0e-12    4.45e-04 |   1.0e-12    4.45e-04 |    1.46e-10
+  18 |   1.8e-03    4.50e-02 |   1.0e-12    4.26e-04 |   1.8e-12    5.38e-04 |    4.63e-11
 == Q5a  ROM accuracy vs r (no noise; λ by stability criterion) ==
    r      POD tr      POD pr      Gal tr      Gal pr    OpInf tr    OpInf pr          λ
    2    3.37e-02    7.95e-02    5.11e-02    1.72e-01    3.38e-02    9.07e-02    1.0e-01

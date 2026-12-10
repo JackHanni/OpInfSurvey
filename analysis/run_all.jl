@@ -169,45 +169,63 @@ and break down entirely once κ(D) ≳ 1/√ε ≈ 7e7. All three are cheap here
 """)
 
 # ================================================================ Q4 regularization
+# OpInf step 5: sweep λ for one r and apply the three selection rules
+"""
+For every λ in LAMBDA_GRID: fit O to the projected snapshots, step the ROM, and record what the
+three selection rules need (residual and solution norms for the L-curve, the GCV function, ROM
+boundedness and training error for the stability rule) plus the errors against the FOM.
+Returns the arrays and the grid index each rule picks (`nothing` for the stability rule if no λ
+gives a bounded ROM).
+"""
+function regularization_sweep(problem)
+    r = problem.r
+    svd_D = svd(problem.D)
+    n_rows = size(problem.D, 1)
+    residual_norm = Float64[]        # ‖D Oᵀ − R‖, x-axis of the L-curve
+    solution_norm = Float64[]        # ‖O‖, y-axis of the L-curve
+    gcv = Float64[]                  # generalized cross-validation function
+    reduced_train_err = Float64[]    # ROM error in reduced coordinates on the training window
+    stable = Bool[]                  # ROM stays bounded to the end of the prediction window
+    spectral_abscissa = Float64[]    # max Re λ(Â)
+    train_err = Float64[]
+    predict_err = Float64[]
+    max_abs = 1.5 * maximum(abs, problem.Q̂)
+    for λ in LAMBDA_GRID
+        O = solve_svd(problem.D, problem.R_projected, λ; svd_D)
+        filter_factors = svd_D.S .^ 2 ./ (svd_D.S .^ 2 .+ λ)
+        residual = problem.D * O' - problem.R_projected
+        push!(residual_norm, norm(residual))
+        push!(solution_norm, norm(O))
+        push!(gcv, norm(residual)^2 / (n_rows - sum(filter_factors))^2)
+        Â, Ĥ = split_operators(O, r)
+        push!(spectral_abscissa, maximum(real, eigvals(Â)))
+        Q = integrate_rom(Â, Ĥ, problem.Q̂[:, 1], ts; max_abs)
+        is_stable = !any(isnan, Q)
+        push!(stable, is_stable)
+        push!(reduced_train_err, is_stable ? norm(Q[:, train_idx] - problem.Q̂) / norm(problem.Q̂) : NaN)
+        push!(train_err, rom_error(problem.V, Q, U, train_idx))
+        push!(predict_err, rom_error(problem.V, Q, U, predict_idx))
+    end
+    # L-curve corner = point of maximum curvature of (log ρ, log η) as a function of log λ
+    log_residual, log_solution, log_λ = log.(residual_norm), log.(solution_norm), log.(LAMBDA_GRID)
+    d_dlogλ(y) = [(y[min(i+1, end)] - y[max(i-1, 1)]) / (log_λ[min(i+1, end)] - log_λ[max(i-1, 1)]) for i in eachindex(y)]
+    dρ, dη = d_dlogλ(log_residual), d_dlogλ(log_solution)
+    d2ρ, d2η = d_dlogλ(dρ), d_dlogλ(dη)
+    curvature = (dρ .* d2η .- d2ρ .* dη) ./ (dρ .^ 2 .+ dη .^ 2) .^ 1.5
+    interior_curvature = [isfinite(c) ? c : -Inf for c in curvature[2:end-1]]   # NaN where the curve is flat
+    i_lcurve = argmax(interior_curvature) + 1
+    i_gcv = argmin(gcv)
+    stability_score = [is_stable ? err : Inf for (is_stable, err) in zip(stable, reduced_train_err)]
+    i_stability = any(stable) ? argmin(stability_score) : nothing
+    return (; residual_norm, solution_norm, gcv, stable, spectral_abscissa, train_err, predict_err,
+            i_lcurve, i_gcv, i_stability)
+end
+
 report("== Q4  Choosing λ  (r = $R_REGULARIZATION, projected snapshots) ==")
 regularization_problem = problems[R_REGULARIZATION]
 svd_D = svd(regularization_problem.D)
-n_snapshots = size(regularization_problem.D, 1)
-residual_norm = Float64[]        # ‖D Oᵀ − R‖, x-axis of the L-curve
-solution_norm = Float64[]        # ‖O‖, y-axis of the L-curve
-gcv = Float64[]                  # generalized cross-validation function
-reduced_train_err = Float64[]    # ROM error in reduced coordinates on the training window
-stable = Bool[]                  # ROM stays bounded to the end of the prediction window
-spectral_abscissa = Float64[]    # max Re λ(Â)
-train_err = Float64[]
-predict_err = Float64[]
-max_abs = 1.5 * maximum(abs, regularization_problem.Q̂)
-for λ in LAMBDA_GRID
-    O = solve_svd(regularization_problem.D, regularization_problem.R_projected, λ; svd_D)
-    filter_factors = svd_D.S .^ 2 ./ (svd_D.S .^ 2 .+ λ)
-    residual = regularization_problem.D * O' - regularization_problem.R_projected
-    push!(residual_norm, norm(residual))
-    push!(solution_norm, norm(O))
-    push!(gcv, norm(residual)^2 / (n_snapshots - sum(filter_factors))^2)
-    Â, Ĥ = split_operators(O, R_REGULARIZATION)
-    push!(spectral_abscissa, maximum(real, eigvals(Â)))
-    Q = integrate_rom(Â, Ĥ, regularization_problem.Q̂[:, 1], ts; max_abs)
-    is_stable = !any(isnan, Q)
-    push!(stable, is_stable)
-    push!(reduced_train_err, is_stable ? norm(Q[:, train_idx] - regularization_problem.Q̂) / norm(regularization_problem.Q̂) : NaN)
-    push!(train_err, rom_error(regularization_problem.V, Q, U, train_idx))
-    push!(predict_err, rom_error(regularization_problem.V, Q, U, predict_idx))
-end
-# L-curve corner = point of maximum curvature of (log ρ, log η) as a function of log λ
-log_residual, log_solution, log_λ = log.(residual_norm), log.(solution_norm), log.(LAMBDA_GRID)
-"Centered finite-difference derivative with respect to log λ (one-sided at the ends)."
-d_dlogλ(y) = [(y[min(i+1, end)] - y[max(i-1, 1)]) / (log_λ[min(i+1, end)] - log_λ[max(i-1, 1)]) for i in eachindex(y)]
-dρ, dη = d_dlogλ(log_residual), d_dlogλ(log_solution)
-d2ρ, d2η = d_dlogλ(dρ), d_dlogλ(dη)
-curvature = (dρ .* d2η .- d2ρ .* dη) ./ (dρ .^ 2 .+ dη .^ 2) .^ 1.5
-i_lcurve    = argmax(curvature[2:end-1]) + 1
-i_gcv       = argmin(gcv)
-i_stability = argmin([is_stable ? err : Inf for (is_stable, err) in zip(stable, reduced_train_err)])
+(; residual_norm, solution_norm, gcv, stable, spectral_abscissa, train_err, predict_err,
+   i_lcurve, i_gcv, i_stability) = regularization_sweep(regularization_problem)
 report(@sprintf("%-22s %10s %12s %12s %12s", "method", "λ", "train err", "predict err", "max Re λ(Â)"))
 for (name, i) in (("L-curve corner", i_lcurve), ("GCV", i_gcv), ("stability-based", i_stability))
     report(@sprintf("%-22s %10.1e %12.2e %12.2e %12.2e", name, LAMBDA_GRID[i], train_err[i], predict_err[i], spectral_abscissa[i]))
@@ -256,6 +274,41 @@ GCV and the L-curve only look at the regression; the stability criterion
 looks at the ROM it produces (using training data only), which is what
 actually matters for prediction.
 """)
+
+# ================================================================ Q4b selection rules vs r
+report("== Q4b  The three λ selection rules for every r (prediction error, 2 < t ≤ 4) ==")
+report(@sprintf("%4s | %9s %11s | %9s %11s | %9s %11s | %11s", "r", "λ L-curve", "pred", "λ GCV", "pred",
+                "λ stab", "pred", "POD floor"))
+selection_rules = (:lcurve, :gcv, :stability)
+chosen_λ = Dict(rule => Float64[] for rule in selection_rules)
+chosen_predict_err = Dict(rule => Float64[] for rule in selection_rules)
+pod_floor_predict = Float64[]
+for r in R_VALUES
+    sweep = regularization_sweep(problems[r])
+    for (rule, i) in ((:lcurve, sweep.i_lcurve), (:gcv, sweep.i_gcv), (:stability, sweep.i_stability))
+        push!(chosen_λ[rule], i === nothing ? NaN : LAMBDA_GRID[i])
+        push!(chosen_predict_err[rule], i === nothing ? Inf : sweep.predict_err[i])
+    end
+    push!(pod_floor_predict, pod_projection_error(problems[r].V, U, predict_idx))
+    report(@sprintf("%4d | %9.1e %11.2e | %9.1e %11.2e | %9.1e %11.2e | %11.2e", r,
+                    chosen_λ[:lcurve][end], chosen_predict_err[:lcurve][end],
+                    chosen_λ[:gcv][end], chosen_predict_err[:gcv][end],
+                    chosen_λ[:stability][end], chosen_predict_err[:stability][end], pod_floor_predict[end]))
+end
+rule_styles = ((:stability, "stability-based", :circle), (:gcv, "GCV", :utriangle), (:lcurve, "L-curve corner", :square))
+error_panel = plot(xlabel = "r", ylabel = "prediction error, 2 < t ≤ 4", yscale = :log10, legend = :bottomleft,
+                   xticks = 2:2:18, title = "prediction error (gaps: ROM blew up)")
+for (rule, label, marker) in rule_styles
+    plot!(error_panel, R_VALUES, for_log_plot(chosen_predict_err[rule]); marker, ms = 4, label)
+end
+plot!(error_panel, R_VALUES, pod_floor_predict, color = :gray, ls = :dash, label = "POD projection floor")
+lambda_panel = plot(xlabel = "r", ylabel = "chosen λ", yscale = :log10, legend = false, xticks = 2:2:18,
+                    yticks = 10.0 .^ (-12:3:3), title = "λ chosen by each rule")
+for (rule, label, marker) in rule_styles
+    plot!(lambda_panel, R_VALUES, for_log_plot(chosen_λ[rule]); marker, ms = 4, label)
+end
+plt = plot(error_panel, lambda_panel; layout = (1, 2), size = (1100, 420), margin = 5Plots.mm)
+savefig_here(plt, "q4_selection_rules_vs_r.png")
 
 # ================================================================ Q5 robustness + accuracy vs r
 report("== Q5a  ROM accuracy vs r (no noise; λ by stability criterion) ==")

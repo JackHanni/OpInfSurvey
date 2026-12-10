@@ -335,6 +335,9 @@ function plot_h22(name, train_idx, predict_idx, results_linear, results_quadrati
     plot!(waveform_plot, t[window_idx], best_quadratic.X_rom[row_h22, :], lw = 1.5, ls = :dot, c = :red,
           label = "OpInf quadratic, r = $(best_quadratic.r)")
     vline!(waveform_plot, [t[train_idx[end]]], c = :gray, ls = :dash, label = "end of training")
+    savefig(plot(waveform_plot, xlabel = "t / M", size = (800, 380), margin = 5Plots.mm, title = "",
+                 legend = :outertop, legend_column = 4),        # top panel alone, for the writeup
+            joinpath(OUTDIR, replace(filename, ".png" => "_waveform.png")))
 
     error_plot = plot(t[window_idx], relative_error_per_time(best_linear.X_rom, X[:, window_idx]),
                       yscale = :log10, c = :blue, lw = 1.5,
@@ -353,7 +356,8 @@ function plot_error_vs_r(name, results_linear, results_quadratic, filename)
     predict_errors(results) = clip([result.predict_err for result in results])
 
     plt = plot(yscale = :log10, xlabel = "r", ylabel = "relative error (prediction window)",
-               title = "$name: prediction error vs r", legend = :bottomleft)
+               title = "$name: prediction error vs r", legend = :bottomleft,
+               xticks = union(r_of(results_linear), r_of(results_quadratic)))   # integer r only
     plot!(plt, r_of(results_linear), predict_errors(results_linear), marker = :circle, label = "OpInf linear")
     plot!(plt, r_of(results_quadratic), predict_errors(results_quadratic), marker = :square, label = "OpInf quadratic")
     plot!(plt, r_of(results_linear), [result.pod_floor for result in results_linear], ls = :dash, c = :black,
@@ -363,12 +367,14 @@ end
 
 function plot_qnm(filename)
     result_r16 = ringdown_linear[findfirst(result -> result.r == 16, ringdown_linear)]
-    eigenvalues = eigvals(result_r16.O[:, 1:result_r16.r])
-    spectrum_plot = scatter(real.(eigenvalues), imag.(eigenvalues), label = "eigenvalues of learned Â (r = 16)",
+    # continuous-time rates log(μ)/Δt of the eigenvalues μ of the discrete map Â, comparable with the QNM
+    rates = log.(complex.(eigvals(result_r16.O[:, 1:result_r16.r]))) ./ snapshot_spacing
+    spectrum_plot = scatter(real.(rates), imag.(rates), label = "log(μ)/Δt, μ eigenvalues of learned Â (r = 16)",
                             xlabel = "Re (decay rate)", ylabel = "Im (frequency)",
                             title = "Ringdown: learned spectrum vs Kerr QNM")
     scatter!(spectrum_plot, [real(qnm), real(qnm)], [imag(qnm), -imag(qnm)], marker = :star5, markersize = 10,
              c = :red, label = "Kerr (2,2,0) QNM, Berti et al. fit")
+    savefig(spectrum_plot, joinpath(OUTDIR, "ringdown_spectrum.png"))   # left panel alone, for the writeup
 
     relative_diff(j) = [abs(eigenvalues_at_start[j] - qnm) / abs(qnm) for eigenvalues_at_start in sweep_eigenvalues]
     sweep_plot = plot(start_offsets, relative_diff(1), marker = :circle, yscale = :log10,

@@ -1,5 +1,4 @@
-// The first two sections of the writeup (Introduction, Operator Inference) on their own.
-// Copied from main.typ on 2026-12-05; the references to later sections are plain text here.
+// Operator Inference writeup.
 //
 // Compile from the repository root:
 //   typst compile --root . writeup/writeup.typ
@@ -140,7 +139,7 @@ $hat(X)_0^top hat(F)^top = hat(X)_1^top$, which splits as in @sec:opinf into $r$
 problems, one per column of $hat(F)^top$, each with $r$ unknowns (@fig:opinf-lstsq).
 
 #figure(
-  image("figures/opinf_lstsq.svg", width: 80%),
+  image("figures/opinf_lstsq.svg", width: 60%),
   caption: [The least-squares problem for the discrete-time model: each column of
     $hat(X)_1^top$ is fit as $hat(X)_0^top$ times the corresponding column of $hat(F)^top$.],
 ) <fig:opinf-lstsq>
@@ -173,7 +172,7 @@ $
 so the subspace error is inversely proportional to the singular-value gap.
 
 #figure(
-  image("figures/sin_theta.svg", width: 80%),
+  image("figures/sin_theta.svg", width: 60%),
   caption: [Effect of the singular-value gap on subspace error.],
 ) <fig:sin-theta>
 
@@ -282,34 +281,20 @@ but to test recovery we choose implicit midpoint, which matches exactly using on
 snapshots and $Delta t$. It is also A-stable, so $Delta t$ is set by accuracy. A continuous-time fit
 to RK4 data predicts with error $4 times 10^(-2)$; the discrete fit reaches $5 times 10^(-4)$.
 
-*Conditioning.* $kappa(D)$ is $1.5 times 10^(13)$ at $r = 6$ and passes $1 slash epsilon$ at $r = 7$
-(@fig:burgers, right), so $D$ is numerically rank-deficient even though it is tall.
+*Conditioning.* For heat, $kappa(D) = sigma_1 slash sigma_r$. The quadratic columns make Burgers'
+$kappa(D)$ grow much faster: $1.5 times 10^(13)$ at $r = 6$, against $sigma_1 slash sigma_6 =
+1.7 times 10^3$ for the linear columns alone, and past $1 slash epsilon$ at $r = 7$ (@fig:burgers, right).
 
-_Proof._ The argument has two parts: why $kappa(D)$ is large, and why that makes $D$ numerically
-rank-deficient.
+Part of the conditioning is due to scaling, since products of small reduced coordinates give even smaller columns,
+but these contributions are small.
+By scaling every column to unit norm and computing $kappa(D) = 4.4 times 10^(10)$ at
+$r = 6$, we see that the near linear dependence of the columns is the main contributor to poor conditioning.
+Once $kappa(D) gt.tilde 1 slash epsilon$, $D$ is
+numerically rank-deficient @trefethen1997, so the data no longer determines the operators.
 
-+ _Lower bounds._ For any unit vectors $e_i, e_j$, $sigma_max (D) >= norm(D e_j)$ and
-  $sigma_min (D) <= norm(D e_i)$, so $kappa(D)$ is at least the ratio of the largest to the smallest
-  column norm of $D$. By the same argument applied to $D v$ with $v$ supported on the linear
-  columns, $kappa(D)$ is at least $kappa$ of the linear block $hat(M)^top$, whose singular values are
-  close to the snapshot singular values, so $kappa(D) gt.tilde sigma_1 slash sigma_r$. The quadratic
-  columns spread the scales further: column $hat(m)_i hat(m)_j$ scales like $sigma_i sigma_j$, which
-  suggests $kappa(D) approx (sigma_1 slash sigma_r)^2$.
-+ _Near dependence._ The measured $kappa(D)$ is far larger than that ($1.5 times 10^(13)$ against
-  $(sigma_1 slash sigma_6)^2 = 2.9 times 10^6$ at $r = 6$), and scaling every column to unit norm
-  still leaves $4.4 times 10^(10)$. So the columns are nearly linearly dependent, not just badly
-  scaled. With one trajectory, every column is a smooth function of the single parameter $t$, much
-  like the columns of a Vandermonde matrix.
-+ _Numerical rank._ By the Eckart--Young theorem, the smallest perturbation $E$ that makes $D + E$
-  rank-deficient has $norm(E)_2 = sigma_min (D)$. Storing $D$ in floating point already perturbs
-  every entry by a relative $epsilon$, so $norm(E)_2 approx epsilon sigma_max (D)$. Once
-  $sigma_min (D) lt.tilde epsilon sigma_max (D)$, that is $kappa(D) gt.tilde 1 slash epsilon$, a
-  perturbation the size of rounding can make $D$ rank-deficient: the data no longer determine the
-  operator in the direction of the smallest singular vector. $square$
-
-This is why the solver matters here: with $kappa(D) = 1.7 times 10^(10)$ already at $r = 5$,
-Cholesky on the normal equations fails, since forming $D^top D$ squares the condition number past
-$1 slash epsilon$.
+This is also why
+the solver matters since at $r = 5$, $kappa(D) = 1.7 times 10^(10)$, so $kappa(D^top D) = kappa(D)^2$
+already exceeds $1 slash epsilon$ and Cholesky on the normal equations fails.
 
 *Regularization.* With the SVD $D = sum_i sigma_i u_i w_i^top$, the normal equations
 $(D^top D + lambda I) hat(o) = D^top b$ of @eq:ls give, for one column $b$ of $R$,
@@ -317,11 +302,13 @@ $
   hat(o)_lambda = sum_i f_i (u_i^top b) / sigma_i w_i, quad f_i = sigma_i^2 / (sigma_i^2 + lambda).
 $
 The filter factors $f_i$ are close to $1$ for $sigma_i >> sqrt(lambda)$ and close to $0$ for
-$sigma_i << sqrt(lambda)$, so even $lambda = 10^(-12)$ matters when $kappa(D) = 10^(25)$: it
-discards the directions that rounding has made meaningless. We compare three ways to choose
+$sigma_i << sqrt(lambda)$, so even $lambda = 10^(-12)$ matters when $kappa(D) = 10^(25)$ by
+removing the directions that rounding has made meaningless.
+
+We compare three ways to choose
 $lambda$:
 - _Generalized cross-validation_ (GCV) @golub1979 minimizes
-  $G(lambda) = norm(D hat(O)_lambda^top - R)_F^2 slash (n - sum_i f_i)^2$, where $n = K - 1$ is the
+  $G(lambda) = norm(D hat(O)_lambda^top - R)_F^2 slash (n - sum_i f_i)^2$ w.r.t. $lambda$, where $n = K - 1$ is the
   number of rows of $D$ and $sum_i f_i$ is the effective number of parameters. It approximates
   leave-one-out cross-validation using only the SVD of $D$.
 - The _L-curve corner_ @hansen1992 is the point of maximum curvature of
@@ -329,24 +316,45 @@ $lambda$:
 - The _stability-based_ choice @mcquarrie2021 steps the ROM for each $lambda$ and, among those that
   stay bounded to $t = 4$, takes the smallest training error.
 GCV and the L-curve look only at the regression; the stability choice looks at the ROM it produces.
-For $5 <= r <= 10$ the prediction error stalls at $3$--$5 times 10^(-2)$ for every $lambda$. At
-$r = 15$, the stability choice ($lambda approx 10^(-12)$) and GCV both predict to about
-$5 times 10^(-4)$, while the L-curve corner ($lambda = 1.8 times 10^(-3)$) over-regularizes
-($4.5 times 10^(-2)$).
+@fig:lambda-rules compares them for every $r$. Only the stability choice gives a bounded ROM for
+every $r$. GCV picks the smallest $lambda$ on our grid for $r >= 5$, and for $3 <= r <= 10$
+(except $r = 7$) its ROM blows up or has error above $1$. The L-curve corner fails over the same
+range, then settles at $lambda = 1.8 times 10^(-3)$ for $r >= 11$, which over-regularizes
+($4.5 times 10^(-2)$). For $r >= 11$, GCV matches the stability choice (at $r = 15$,
+$4.4 times 10^(-4)$ against $5.6 times 10^(-4)$). Even the stability choice stalls at
+$3$--$5 times 10^(-2)$ for $5 <= r <= 10$.
 
-*ROM stability.* Every $lambda$ we tried gives a ROM that stays bounded to $t = 4$. Implicit midpoint
-satisfies
+#figure(
+  image("/analysis/output/q4_selection_rules_vs_r.png"),
+  caption: [The three rules for choosing $lambda$, for each $r$. Left: prediction error on
+    $2 < t <= 4$ (gaps: the ROM blew up). Right: the $lambda$ each rule picks.],
+) <fig:lambda-rules>
+
+*ROM stability.* Only the stability choice keeps the ROM bounded for every $r$
+(@fig:lambda-rules). Multiplying @eq:rom by $2 Delta t hat(m)_k^top$ gives
 $
   norm(hat(x)_(k+1))^2 - norm(hat(x)_k)^2
-  = 2 Delta t (hat(m)_k^top hat(A) hat(m)_k + hat(m)_k^top hat(H) (hat(m)_k times.o hat(m)_k)),
+  &= (hat(x)_(k+1) - hat(x)_k)^top (hat(x)_(k+1) + hat(x)_k) \
+  &= (Delta t (hat(A) hat(m)_k + hat(H) (hat(m)_k times.o hat(m)_k)))^top (2 hat(m)_k) \
+  &= 2 Delta t hat(m)_k^top hat(A) hat(m)_k + 2 Delta t hat(m)_k^top hat(H) (hat(m)_k times.o hat(m)_k).
 $
-which follows from multiplying @eq:rom by $2 hat(m)_k^top$. So the energy decreases for any $Delta t$
-if $hat(A) + hat(A)^top$ is negative definite and $hat(H)$ conserves energy. At $r = 15$, Galerkin
-nearly satisfies both; the learned operators satisfy neither ($hat(A) + hat(A)^top$ has an eigenvalue of
-$+0.64$), so the boundedness is empirical.
+(The second line substitutes @eq:rom for $hat(x)_(k+1) - hat(x)_k$ and $2 hat(m)_k$ for
+$hat(x)_(k+1) + hat(x)_k$; the third uses $a^top b = b^top a$.)
 
-*More data.* Training on four initial conditions lowers $kappa(D)$ at $r = 15$ by $10^9$ to
-$4.5 times 10^(16)$, and the prediction error from $5.6 times 10^(-4)$ to $9 times 10^(-6)$.
+So the norm decreases for any
+$Delta t$ if $hat(m)^top hat(A) hat(m) < 0$ for all $hat(m) != 0$ and the quadratic term vanishes.
+To check the first condition we cannot use the eigenvalues of $hat(A)$: it is not symmetric, and a
+matrix with negative eigenvalues can still have $hat(m)^top hat(A) hat(m) > 0$ for some $hat(m)$.
+Instead, since $hat(m)^top hat(A) hat(m) = 1/2 hat(m)^top (hat(A) + hat(A)^top) hat(m)$, the
+condition holds exactly when the real symmetric matrix $hat(A) + hat(A)^top$ is negative definite,
+which its real eigenvalues show. Galerkin does not satisfy both since the learned $hat(A) + hat(A)^top$
+has an eigenvalue of $+0.64$ at $r = 15$, so stability is not guaranteed.
+
+*More data.* We trained the operator on a snapshot matrix containing data from the same training
+window from four different simulations with different initial conditions. This lowers $kappa(D)$ at $r = 15$
+from $1.3 times 10^(25)$ to $4.5 times 10^(16)$, and the prediction error from
+$5.6 times 10^(-4)$ to $9 times 10^(-6)$ on the original simulation.
+(Initial conditions: $u_0 = sin(pi w) + c sin(2 pi w)$, $c in {0, 0.5, -0.5, 0.25}$)
 
 #figure(
   grid(
@@ -358,5 +366,92 @@ $4.5 times 10^(16)$, and the prediction error from $5.6 times 10^(-4)$ to $9 tim
   caption: [Left: error of the learned operators against Galerkin, for re-projected and projected
     snapshot data. Right: $kappa(D)$ against $r$.],
 ) <fig:burgers>
+
+= Einstein's Field Equations
+We tried the Operator Inference approach on Einstein's Field Equations, aiming to learn a reduced-order
+model only from published simulation data. The chosen simulation was of a binary black hole merger @sxs0305 @boyle2019.
+We tried a linear and a quadratic reduced-order model
+$
+hat(x)_(k+1) = hat(A) hat(x)_k\
+hat(x)_(k+1) = hat(A) hat(x)_k + hat(H) (hat(x)_k times.o hat(x)_k).
+$
+The first phase of the simulation is called the inspiral wherein the black holes are spiraling inward 
+toward each other. The second phase is called the ringdown, wherein the merged black hole settles into
+a stable configuration.
+
+*Data.* The simulation gives the gravitational-wave strain $h(t, theta, phi)$ on the sky, expanded
+in spin-weighted spherical harmonics,
+$
+  h(t, theta, phi) = sum_(ell = 2)^infinity sum_(m = -ell)^ell h_(ell m)(t) attach(Y, bl: -2, br: ell m)(theta, phi).
+$
+Our state is the real and imaginary parts of the 70 coefficients $h_(ell m)(t)$ with $2 <= ell <= 8$ and $m != 0$, so $x in RR^140$. Because the harmonics are orthonormal, $norm(x)_2$
+is the $L^2$ norm of $h$ over the sky. Time is in units of the total mass $M$ ($G = c = 1$), the
+snapshot spacing is $Delta t = 0.5 M$, and $t_"peak"$ is the time of peak $|h_(22)|$. We do not have
+the full model, only its snapshots, so there are no Galerkin operators to compare against.
+
+*Models.* As for heat, the models are discrete in time with next-state targets: linear,
+$hat(x)_(k+1) = hat(A) hat(x)_k$, and quadratic, $hat(x)_(k+1) = hat(A) hat(x)_k + hat(H) c(hat(x)_k)$.
+We choose $lambda$ by hold-out: fit on the first 75% of the training window and keep the $lambda$
+that best predicts the last 25%.
+
+*Ringdown.* We train on $t - t_"peak" in [20, 50] M$ (61 snapshots) and predict to $80 M$. The linear
+model reaches a prediction error of $9.6 times 10^(-2)$ at $r = 20$ ($kappa(D) = 1.9 times 10^3$). The
+quadratic model reaches $9.5 times 10^(-2)$ at $r = 8$, but with $kappa(D) = 1.2 times 10^(13)$. The
+eigenvalues $mu$ of the linear $hat(A)$ give continuous-time rates $log(mu) slash Delta t$, and the one
+closest to the black hole's fundamental ringing frequency (the Kerr $(2,2,0)$ quasinormal mode
+@berti2006, $-0.0858 + 0.5584 i$) matches it to within 0.5--2.3% for every $r$
+(@fig:einstein, left). The match improves the later the training window starts: at $r = 16$ it is
+15% for a window starting at the peak and 0.8% for one starting $30 M$ after it.
+
+
+*Inspiral.* We train on $t - t_"peak" in [-392.5, -192.5] M$ (401 snapshots) and predict to
+$-92.5 M$. The linear model has prediction error about $0.95$ for every $r$. The quadratic model does
+best at $r = 6$ ($0.32$), gets worse at $r = 8$ ($0.74$), and blows up at $r = 10$, while $kappa(D)$
+grows from $5 times 10^8$ to $4 times 10^(11)$ (@fig:einstein, right). At $r = 6$
+(@fig:inspiral-h22) the quadratic model follows the true signal through training and the first
+cycle after it, then loses amplitude; the linear model drifts out of phase within the first cycle.
+
+#figure(
+  grid(
+    columns: 2,
+    gutter: 1em,
+    image("/einstein/output/ringdown_spectrum.png"),
+    image("/einstein/output/inspiral_error_vs_r.png"),
+  ),
+  caption: [Left: continuous-time rates $log(mu) slash Delta t$ of the learned ringdown $hat(A)$
+    ($r = 16$) and the Kerr quasinormal mode (stars). Right: inspiral prediction error against $r$
+    (the quadratic model blew up at $r = 10$).],
+) <fig:einstein>
+
+*Why the ringdown is linear.* After the merger, the remnant is a single perturbed black hole, and
+small perturbations obey the linearized field equations. Their solutions are sums of damped
+oscillations $e^(lambda t)$, which is exactly what $hat(x)_(k+1) = hat(A) hat(x)_k$ produces, with
+eigenvalues $mu = e^(lambda Delta t)$. So the linear form is the right one, and the quadratic terms
+add nothing but ill-conditioning. A window that starts closer to the peak includes the nonlinear
+transient of the merger, which is why the frequency match gets worse.
+
+*Why a fixed model form fails for the inspiral.* Iterating a linear map gives each mode a fixed
+frequency and growth rate. The inspiral instead chirps as the orbit shrinks, meaning the frequency and
+amplitude both grow rapidly at leading order like $(t_c - t)^(-3 slash 8)$ and $(t_c - t)^(-1 slash 4)$, with
+$t_c$ the merger time @maggiore2008. A linear model cannot produce this, and a quadratic one can only approximate
+it over a short window before it drifts.
+
+#figure(
+  image("/einstein/output/inspiral_h22_waveform.png", width: 85%),
+  caption: [Inspiral, $r = 6$: $"Re" h_(22)$ of the true signal and of the linear and quadratic
+    models, over the training window and past it (dashed line).],
+) <fig:inspiral-h22>
+
+*Conditioning of the quadratic fit.* The conditioning story is similar to Burgers. One trajectory, and
+$p = r + r(r+1) slash 2$ columns that are all smooth functions of $t$. The hold-out method chooses
+$lambda = 10^(-12)$ for $r >= 6$, so the fit is barely regularized while $kappa(D)$ grows from
+$5 times 10^8$ to $4 times 10^(11)$. Iterating a quadratic operator can make the state blow up, as it does at
+$r = 10$.
+
+*What could make it work.* A change of variables can make the chirp simple: at leading order
+$omega^(-8 slash 3)$ decreases linearly in $t$ @maggiore2008, so in amplitude and frequency variables a
+low-order model could be exact. Training on several simulations (other mass ratios and spins)
+would reduce $kappa(D)$, as more initial conditions did for Burgers. Constraining $hat(H)$ to be
+energy-preserving and stepping with implicit midpoint, as we did for Burgers, may also help bound the state.
 
 #bibliography("refs.bib", style: "ieee")
