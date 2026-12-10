@@ -4,7 +4,11 @@
 #   julia analysis/run_all.jl          (≈ 3 min, mostly Plots compiling)
 #
 # Training window t ∈ [0, 2] (the same data as ../burgers/output/burgers_data.jld2); the FOM is
-# also run to t = 4 so predictions beyond the training window can be scored.
+# also run to t = 4 so predictions beyond the training window can be scored. Discrete time: the
+# FOM is stepped with implicit midpoint (Δt = 0.01, every step saved) and OpInf fits that step
+# relation in reduced coordinates (see the top of common.jl).
+#
+# Comments of the form "OpInf step N" refer to the steps listed at the top of common.jl.
 
 include(joinpath(@__DIR__, "common.jl"))
 
@@ -12,12 +16,12 @@ const RESULTS_FILE = open(joinpath(FIGDIR, "results.txt"), "w")
 "Print to the terminal and to results.txt."
 report(args...) = (println(args...); println(RESULTS_FILE, args...); flush(RESULTS_FILE))
 
-const R_VALUES = 2:18                        # r + r(r+1)/2 ≤ 201 snapshots needs r ≤ 18
+const R_VALUES = 2:18                        # r + r(r+1)/2 ≤ 200 consecutive pairs needs r ≤ 18
 const LAMBDA_GRID = 10.0 .^ range(-12, 2, length = 57)
 const R_REGULARIZATION = 15                  # r used for the regularization study (as in ../burgers/opInf.jl)
 
 data = burgers_data()
-(; xs, ts, U, dUdt, train_idx, dx, ν) = data
+(; xs, ts, U, train_idx, dx, ν) = data
 predict_idx = (train_idx[end]+1):length(ts)
 U_train = U[:, train_idx]
 dt = ts[2] - ts[1]
@@ -26,48 +30,52 @@ snapshot_singular_values = svd(U_train).S
 report("Burgers' ν = $ν, N = $n_points, $(length(train_idx)) training snapshots (t ≤ $(data.t_train)), ",
        "$(length(predict_idx)) prediction snapshots (t ≤ $(ts[end]))\n")
 
-"Burgers' right-hand side evaluated at the lifted reduced state V q̂, projected back: Vᵀ f(V q̂)."
-reprojected_rhs(V, q̂) = V' * burgers_rhs!(zeros(n_points), V * q̂, ν, dx)
+# OpInf step 3: re-projected targets, which make the least-squares problem consistent
+"Burgers' right-hand side evaluated at the lifted reduced state V m̂, projected back: Vᵀ f(V m̂)."
+reprojected_rhs(V, m̂) = V' * burgers_rhs!(zeros(n_points), V * m̂, ν, dx)
 
+"Re-projected targets at the midpoints of consecutive reduced snapshots, one row per pair."
+reprojected_targets(V, Q̂) = Matrix(reduce(hcat, [reprojected_rhs(V, m̂) for m̂ in eachcol(midpoints(Q̂))])')
+
+# OpInf steps 2–4 for one r: basis, projected data, data matrix and targets
 """
-Everything the analyses need for one r: POD basis, reduced snapshots, data matrix, the
-Galerkin operators (the reference answer) and three right-hand sides: projected exact FOM
-derivatives, finite differences of Q̂, and re-projected data.
+Everything the analyses need for one r: POD basis, reduced snapshots, data matrix (midpoints of
+consecutive snapshots), the Galerkin operators (the reference answer) and two sets of targets:
+the difference quotients of the projected snapshots (what OpInf uses), and re-projected data
+Vᵀ f(V m̂) at the same midpoints (consistent with the model, for the recovery and solver tests).
 """
 function reduced_problem(r)
     V = pod_basis(U_train, r)
     Q̂ = V' * U_train
-    D = data_matrix(Q̂)
+    D, R_projected = discrete_problem(Q̂, dt)
     Â_galerkin, Ĥ_galerkin = galerkin_operators(V, ν, dx)
-    R_exact  = Matrix((V' * dUdt[:, train_idx])')
-    R_fd     = Matrix(fd_time_derivative(Q̂, dt)')
-    R_reproj = Matrix(reduce(hcat, [reprojected_rhs(V, q̂) for q̂ in eachcol(Q̂)])')
-    return (; r, V, Q̂, D, O_galerkin = [Â_galerkin Ĥ_galerkin], R_exact, R_fd, R_reproj)
+    R_reproj = reprojected_targets(V, Q̂)
+    return (; r, V, Q̂, D, O_galerkin = [Â_galerkin Ĥ_galerkin], R_projected, R_reproj)
 end
 problems = Dict(r => reduced_problem(r) for r in R_VALUES)
 
 # ================================================================ Q1 recovery
 report("== Q1  Operator recovery: ‖Ô − Ô_Galerkin‖/‖Ô_Galerkin‖ (QR, λ = 0) ==")
-report(@sprintf("%4s %12s %12s %12s", "r", "re-projected", "exact dU/dt", "FD dQ̂/dt"))
-recovery_err = Dict(k => Float64[] for k in (:reproj, :exact, :fd))
+report(@sprintf("%4s %12s %12s", "r", "re-projected", "projected"))
+recovery_err = Dict(k => Float64[] for k in (:reproj, :projected))
 for r in R_VALUES
     problem = problems[r]
-    for (key, R) in ((:reproj, problem.R_reproj), (:exact, problem.R_exact), (:fd, problem.R_fd))
+    for (key, R) in ((:reproj, problem.R_reproj), (:projected, problem.R_projected))
         push!(recovery_err[key], relative_error(solve_qr(problem.D, R), problem.O_galerkin))
     end
-    report(@sprintf("%4d %12.2e %12.2e %12.2e", r, recovery_err[:reproj][end], recovery_err[:exact][end], recovery_err[:fd][end]))
+    report(@sprintf("%4d %12.2e %12.2e", r, recovery_err[:reproj][end], recovery_err[:projected][end]))
 end
 plt = plot(R_VALUES, for_log_plot(recovery_err[:reproj]), yscale = :log10, marker = :circle, label = "re-projected data",
-           xlabel = "r", ylabel = "‖Ô − Ô_Gal‖ / ‖Ô_Gal‖", title = "Q1: does OpInf recover the intrusive operators?",
-           legend = :right)
-plot!(plt, R_VALUES, for_log_plot(recovery_err[:exact]), marker = :utriangle, label = "projected exact dU/dt")
-plot!(plt, R_VALUES, for_log_plot(recovery_err[:fd]), marker = :square, label = "FD of snapshots (Δt = $dt)")
+           xlabel = "r", ylabel = "operator error relative to Galerkin",
+           title = "Q1: does OpInf recover the intrusive operators?", legend = :right,
+           xticks = 2:2:18, yticks = 10.0 .^ (-15:5:20))
+plot!(plt, R_VALUES, for_log_plot(recovery_err[:projected]), marker = :utriangle, label = "projected snapshots")
 savefig_here(plt, "q1_operator_recovery.png")
 report("""
-Re-projected data satisfy the reduced Galerkin equations exactly, so OpInf
-recovers Â, Ĥ up to rounding amplified by κ(D). Projected FOM derivatives
-include the closure error Vᵀf(u) − Vᵀf(VVᵀu), so the operators differ from
-Galerkin by an amount that shrinks only as the projection error shrinks.
+Re-projected data satisfy the reduced Galerkin step relation exactly, so OpInf
+recovers Â, Ĥ up to rounding amplified by κ(D). Projected snapshots include the
+closure error Vᵀf(m) − Vᵀf(VVᵀm), so the operators differ from Galerkin by an
+amount that shrinks only as the projection error shrinks.
 """)
 
 # ================================================================ Q2 conditioning
@@ -81,7 +89,7 @@ for r in r_all
     if r in R_VALUES
         D = problems[r].D
     else
-        D = data_matrix(pod_basis(U_train, r)' * U_train)
+        D, _ = discrete_problem(pod_basis(U_train, r)' * U_train, dt)
     end
     singular_values_D = svdvals(D)
     D_unit_columns = D ./ norm.(eachcol(D))'
@@ -91,11 +99,11 @@ for r in r_all
     report(@sprintf("%4d %6d %12.2e %12.2e %12.2e %14.2e", r, n_unknowns(r), κ_D[end], κ_linear[end], κ_linear[end]^2, κ_scaled[end]))
 end
 plt = plot(r_all, κ_D, yscale = :log10, marker = :circle, label = "κ(D)", xlabel = "r", ylabel = "condition number",
-           title = "Q2: κ(D) vs r", legend = :topleft)
+           title = "Q2: κ(D) vs r", legend = :topleft, xticks = 2:2:18, yticks = 10.0 .^ (0:5:30))
 plot!(plt, r_all, κ_linear .^ 2, ls = :dash, label = "(σ₁/σᵣ)²  (snapshot singular values)")
 plot!(plt, r_all, κ_linear, ls = :dot, label = "σ₁/σᵣ = κ(linear block)")
 plot!(plt, r_all, κ_scaled, marker = :diamond, label = "κ(D), columns scaled to unit norm")
-hline!(plt, [1 / eps()], color = :gray, ls = :dashdot, label = "1/ε_mach")
+hline!(plt, [1 / eps()], color = :gray, ls = :dashdot, label = "1/ε (machine precision)")
 savefig_here(plt, "q2_conditioning.png")
 plt = plot(xlabel = "index i", ylabel = "σᵢ(D) / σ₁(D)", yscale = :log10, title = "Singular values of D",
            legend = :bottomleft)
@@ -161,7 +169,7 @@ and break down entirely once κ(D) ≳ 1/√ε ≈ 7e7. All three are cheap here
 """)
 
 # ================================================================ Q4 regularization
-report("== Q4  Choosing λ  (r = $R_REGULARIZATION, projected exact derivatives) ==")
+report("== Q4  Choosing λ  (r = $R_REGULARIZATION, projected snapshots) ==")
 regularization_problem = problems[R_REGULARIZATION]
 svd_D = svd(regularization_problem.D)
 n_snapshots = size(regularization_problem.D, 1)
@@ -175,9 +183,9 @@ train_err = Float64[]
 predict_err = Float64[]
 max_abs = 1.5 * maximum(abs, regularization_problem.Q̂)
 for λ in LAMBDA_GRID
-    O = solve_svd(regularization_problem.D, regularization_problem.R_exact, λ; svd_D)
+    O = solve_svd(regularization_problem.D, regularization_problem.R_projected, λ; svd_D)
     filter_factors = svd_D.S .^ 2 ./ (svd_D.S .^ 2 .+ λ)
-    residual = regularization_problem.D * O' - regularization_problem.R_exact
+    residual = regularization_problem.D * O' - regularization_problem.R_projected
     push!(residual_norm, norm(residual))
     push!(solution_norm, norm(O))
     push!(gcv, norm(residual)^2 / (n_snapshots - sum(filter_factors))^2)
@@ -235,7 +243,7 @@ savefig_here(plt, "q4_spectral_abscissa.png")
 plt = scatter(real(eigvals(Â_galerkin)), imag(eigvals(Â_galerkin)), marker = :x, ms = 6, label = "Galerkin",
               xlabel = "Re", ylabel = "Im", title = "Eigenvalues of Â (r = $R_REGULARIZATION)", legend = :bottomleft)
 for (label, i, marker) in (("OpInf λ = $(@sprintf("%.0e", LAMBDA_GRID[1]))", 1, :circle), ("OpInf, stability λ", i_stability, :utriangle))
-    Â = split_operators(solve_svd(regularization_problem.D, regularization_problem.R_exact, LAMBDA_GRID[i]; svd_D), R_REGULARIZATION)[1]
+    Â = split_operators(solve_svd(regularization_problem.D, regularization_problem.R_projected, LAMBDA_GRID[i]; svd_D), R_REGULARIZATION)[1]
     eigenvalues = eigvals(Â)
     scatter!(plt, real(eigenvalues), imag(eigenvalues), marker = marker, label = label)
 end
@@ -251,10 +259,11 @@ actually matters for prediction.
 
 # ================================================================ Q5 robustness + accuracy vs r
 report("== Q5a  ROM accuracy vs r (no noise; λ by stability criterion) ==")
-report(@sprintf("%4s %11s %11s %11s %11s %11s %11s %11s %11s", "r", "POD tr", "POD pr", "Gal tr", "Gal pr",
-                "OpI-ex tr", "OpI-ex pr", "OpI-FD tr", "OpI-FD pr"))
+report(@sprintf("%4s %11s %11s %11s %11s %11s %11s %10s", "r", "POD tr", "POD pr", "Gal tr", "Gal pr",
+                "OpInf tr", "OpInf pr", "λ"))
 # keys: <model>_tr (training window) and <model>_pr (prediction window)
-accuracy_columns = (:pod_tr, :pod_pr, :gal_tr, :gal_pr, :ex_tr, :ex_pr, :fd_tr, :fd_pr)
+accuracy_columns = (:pod_tr, :pod_pr, :gal_tr, :gal_pr, :opinf_tr, :opinf_pr)
+accuracy_λ = Float64[]
 accuracy = Dict(key => Float64[] for key in accuracy_columns)
 for r in R_VALUES
     problem = problems[r]
@@ -264,24 +273,24 @@ for r in R_VALUES
                                max_abs = 1e3 * maximum(abs, problem.Q̂))
     push!(accuracy[:gal_tr], rom_error(problem.V, Q_galerkin, U, train_idx))
     push!(accuracy[:gal_pr], rom_error(problem.V, Q_galerkin, U, predict_idx))
-    for (model, R) in ((:ex, problem.R_exact), (:fd, problem.R_fd))
-        λ, O, _ = select_lambda_stability(problem.D, R, problem.Q̂, ts, train_idx, LAMBDA_GRID)
-        Q = integrate_selected_rom(λ, O, problem.Q̂[:, 1], ts)
-        push!(accuracy[Symbol(model, :_tr)], rom_error(problem.V, Q, U, train_idx))
-        push!(accuracy[Symbol(model, :_pr)], rom_error(problem.V, Q, U, predict_idx))
-    end
-    report(@sprintf("%4d", r), join(@sprintf(" %11.2e", accuracy[key][end]) for key in accuracy_columns))
+    λ, O, _ = select_lambda_stability(problem.D, problem.R_projected, problem.Q̂, ts, train_idx, LAMBDA_GRID)
+    Q = integrate_selected_rom(λ, O, problem.Q̂[:, 1], ts)
+    push!(accuracy[:opinf_tr], rom_error(problem.V, Q, U, train_idx))
+    push!(accuracy[:opinf_pr], rom_error(problem.V, Q, U, predict_idx))
+    push!(accuracy_λ, λ)
+    report(@sprintf("%4d", r), join(@sprintf(" %11.2e", accuracy[key][end]) for key in accuracy_columns),
+           @sprintf(" %10.1e", λ))
 end
 plt = plot(xlabel = "r", ylabel = "relative error", yscale = :log10, legend = :bottomleft,
            title = "Q5: ROM error vs r  (solid: t ≤ 2 training,  dashed: 2 < t ≤ 4 prediction)")
 for (model, label, color) in ((:pod, "POD projection", :gray), (:gal, "Galerkin", :black),
-                              (:ex, "OpInf, exact dU/dt", :blue), (:fd, "OpInf, FD derivatives", :orange))
+                              (:opinf, "OpInf", :blue))
     plot!(plt, R_VALUES, for_log_plot(accuracy[Symbol(model, :_tr)]), color = color, marker = :circle, ms = 3, label = label)
     plot!(plt, R_VALUES, for_log_plot(accuracy[Symbol(model, :_pr)]), color = color, ls = :dash, label = "")
 end
 savefig_here(plt, "q5_error_vs_r.png")
 
-report("\n== Q5b  Noise robustness (Gaussian noise, std = η·max|u|; FD derivatives; λ by stability; median of 3 seeds) ==")
+report("\n== Q5b  Noise robustness (Gaussian noise, std = η·max|u|; λ by stability; median of 3 seeds) ==")
 noise_levels = [0.0, 1e-5, 1e-4, 1e-3, 1e-2]
 r_noise = (6, 10, 15)
 report(@sprintf("%9s %4s %11s %11s %10s", "η", "r", "train err", "pred err", "λ chosen"))
@@ -297,8 +306,7 @@ for noise_level in noise_levels, r in r_noise
         U_noisy[end, :] .= 0
         V = pod_basis(U_noisy, r)
         Q̂ = V' * U_noisy
-        D = data_matrix(Q̂)
-        R = Matrix(fd_time_derivative(Q̂, dt)')
+        D, R = discrete_problem(Q̂, dt)
         λ, O, _ = select_lambda_stability(D, R, Q̂, ts, train_idx, LAMBDA_GRID)
         Q = integrate_selected_rom(λ, O, Q̂[:, 1], ts)
         push!(seed_train_err, rom_error(V, Q, U, train_idx))
@@ -326,38 +334,39 @@ report("\n== Q6  Remedy: train on several trajectories  u0 = sin(πx) + c·sin(2
 sin2_amplitudes = (0.0, 0.5, -0.5, 0.25)        # c in the initial condition above; c = 0 is the original
 trajectories = [solve_burgers(merge(default_params, (t_max = data.t_train, u0 = x -> sin(π * x) + c * sin(2π * x),
                                                      make_plot = false, make_gif = false))) for c in sin2_amplitudes]
-U_all_trajectories    = reduce(hcat, [trajectory.U for trajectory in trajectories])
-dUdt_all_trajectories = reduce(hcat, [trajectory.dUdt for trajectory in trajectories])
+U_all_trajectories = reduce(hcat, [trajectory.U for trajectory in trajectories])
 @assert trajectories[1].U ≈ U_train
 report(@sprintf("%4s %11s %11s | %11s %11s | %11s %11s | %11s %11s", "r", "κ(D) 1tr", "κ(D) 4tr",
-                "rec-rp 1tr", "rec-rp 4tr", "rec-ex 1tr", "rec-ex 4tr", "pred 1tr", "pred 4tr"))
-# keys end in 1 (one trajectory) or 4 (four): κ = cond(D), rp/ex = recovery error with re-projected /
-# exact-derivative data, tr/pr = ROM error on the training / prediction window
-q6 = Dict(key => Float64[] for key in (:κ1, :κ4, :rp1, :rp4, :ex1, :ex4, :tr1, :tr4, :pr1, :pr4))
+                "rec-rp 1tr", "rec-rp 4tr", "rec-pj 1tr", "rec-pj 4tr", "pred 1tr", "pred 4tr"))
+# keys end in 1 (one trajectory) or 4 (four): κ = cond(D), rp/pj = recovery error with re-projected /
+# projected-snapshot data, tr/pr = ROM error on the training / prediction window
+q6 = Dict(key => Float64[] for key in (:κ1, :κ4, :rp1, :rp4, :pj1, :pj4, :tr1, :tr4, :pr1, :pr4))
 for r in R_VALUES
     one_trajectory = problems[r]
     V = pod_basis(U_all_trajectories, r)
     Q̂_per_trajectory = [V' * trajectory.U for trajectory in trajectories]
-    D = reduce(vcat, [data_matrix(Q̂) for Q̂ in Q̂_per_trajectory])
-    R_exact = Matrix((V' * dUdt_all_trajectories)')
-    R_reproj = Matrix(reduce(hcat, [reprojected_rhs(V, q̂) for Q̂ in Q̂_per_trajectory for q̂ in eachcol(Q̂)])')
+    # consecutive pairs never cross from one trajectory to the next
+    per_trajectory = [discrete_problem(Q̂, dt) for Q̂ in Q̂_per_trajectory]
+    D = reduce(vcat, [D_k for (D_k, _) in per_trajectory])
+    R_projected = reduce(vcat, [R_k for (_, R_k) in per_trajectory])
+    R_reproj = reduce(vcat, [reprojected_targets(V, Q̂) for Q̂ in Q̂_per_trajectory])
     O_galerkin = hcat(galerkin_operators(V, ν, dx)...)
     push!(q6[:κ1], cond(one_trajectory.D))
     push!(q6[:κ4], cond(D))
     push!(q6[:rp1], relative_error(solve_qr(one_trajectory.D, one_trajectory.R_reproj), one_trajectory.O_galerkin))
     push!(q6[:rp4], relative_error(solve_qr(D, R_reproj), O_galerkin))
-    push!(q6[:ex1], relative_error(solve_qr(one_trajectory.D, one_trajectory.R_exact), one_trajectory.O_galerkin))
-    push!(q6[:ex4], relative_error(solve_qr(D, R_exact), O_galerkin))
+    push!(q6[:pj1], relative_error(solve_qr(one_trajectory.D, one_trajectory.R_projected), one_trajectory.O_galerkin))
+    push!(q6[:pj4], relative_error(solve_qr(D, R_projected), O_galerkin))
     # predict the c = 0 trajectory with ROMs trained on one or on four trajectories
-    for (n_traj, D_fit, R_fit, V_fit, Q̂_start) in ((1, one_trajectory.D, one_trajectory.R_exact, one_trajectory.V, one_trajectory.Q̂),
-                                                   (4, D, R_exact, V, Q̂_per_trajectory[1]))
+    for (n_traj, D_fit, R_fit, V_fit, Q̂_start) in ((1, one_trajectory.D, one_trajectory.R_projected, one_trajectory.V, one_trajectory.Q̂),
+                                                   (4, D, R_projected, V, Q̂_per_trajectory[1]))
         λ, O, _ = select_lambda_stability(D_fit, R_fit, Q̂_start, ts, train_idx, LAMBDA_GRID)
         Q = integrate_selected_rom(λ, O, Q̂_start[:, 1], ts)
         push!(q6[Symbol(:tr, n_traj)], rom_error(V_fit, Q, U, train_idx))
         push!(q6[Symbol(:pr, n_traj)], rom_error(V_fit, Q, U, predict_idx))
     end
     report(@sprintf("%4d %11.2e %11.2e | %11.2e %11.2e | %11.2e %11.2e | %11.2e %11.2e", r, q6[:κ1][end], q6[:κ4][end],
-                    q6[:rp1][end], q6[:rp4][end], q6[:ex1][end], q6[:ex4][end], q6[:pr1][end], q6[:pr4][end]))
+                    q6[:rp1][end], q6[:rp4][end], q6[:pj1][end], q6[:pj4][end], q6[:pr1][end], q6[:pr4][end]))
 end
 plt = plot(R_VALUES, q6[:κ1], yscale = :log10, marker = :circle, label = "1 trajectory", xlabel = "r", ylabel = "κ(D)",
            title = "Q6: conditioning with more training trajectories", legend = :topleft)
@@ -368,8 +377,8 @@ plt = plot(R_VALUES, for_log_plot(q6[:rp1]), yscale = :log10, marker = :circle, 
            xlabel = "r", ylabel = "‖Ô − Ô_Gal‖ / ‖Ô_Gal‖", title = "Q6: operator recovery with more trajectories",
            legend = :topleft)
 plot!(plt, R_VALUES, for_log_plot(q6[:rp4]), marker = :utriangle, color = :blue, ls = :dash, label = "4 traj, re-projected")
-plot!(plt, R_VALUES, for_log_plot(q6[:ex1]), marker = :circle, color = :orange, label = "1 traj, exact dU/dt")
-plot!(plt, R_VALUES, for_log_plot(q6[:ex4]), marker = :utriangle, color = :orange, ls = :dash, label = "4 traj, exact dU/dt")
+plot!(plt, R_VALUES, for_log_plot(q6[:pj1]), marker = :circle, color = :orange, label = "1 traj, projected snapshots")
+plot!(plt, R_VALUES, for_log_plot(q6[:pj4]), marker = :utriangle, color = :orange, ls = :dash, label = "4 traj, projected snapshots")
 savefig_here(plt, "q6_recovery_trajectories.png")
 plt = plot(R_VALUES, for_log_plot(accuracy[:gal_pr]), yscale = :log10, color = :black, label = "Galerkin", xlabel = "r",
            ylabel = "prediction error, 2 < t ≤ 4", title = "Q6: prediction error of the c = 0 trajectory",

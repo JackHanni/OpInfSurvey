@@ -10,11 +10,22 @@
 #   ringdown: after merger, where the remnant black hole rings down. Also checks that the learned
 #             Â contains the Kerr quasinormal-mode frequency, and when the signal becomes linear.
 #   inspiral: the last orbits before merger, where the frequency chirps upward.
-# Models: linear  dx̂/dt = Â x̂, and quadratic  dx̂/dt = Â x̂ + Ĥ (x̂ ⊗ x̂).
+# Models (discrete time, at the snapshot spacing Δt = 0.5 M): linear  x̂_(k+1) = Â x̂_k, and
+# quadratic  x̂_(k+1) = Â x̂_k + Ĥ c(x̂_k). The targets are the next reduced states, so no time
+# derivatives are needed. Continuous-time rates for the QNM check are λ = log(μ) / Δt, with μ the
+# eigenvalues of Â.
 #
 # Notation follows the README: V is the POD basis, X the snapshot matrix, D the OpInf data
-# matrix, R the reduced time derivatives, O = [Â Ĥ] the learned operators, λ the Tikhonov
+# matrix, R the next reduced states, O = [Â Ĥ] the learned operators, λ the Tikhonov
 # parameter, r the ROM dimension.
+#
+# OpInf steps (the "OpInf step N" labels in this code refer to these):
+#   1. Collect snapshots: solve (or load) the full-order model
+#   2. POD basis: leading left singular vectors of the snapshot matrix
+#   3. Project the data: reduced states q̂ = Vᵀq (current and next)
+#   4. Build the data matrix D (linear and quadratic terms) and the right-hand side R
+#   5. Solve the regularized least-squares problem for O = [Â Ĥ], including the choice of λ
+#   6. Step the learned ROM forward, lift it back with V and measure the error
 #
 # Run:  julia einstein/opinf_sxs.jl
 
@@ -36,6 +47,7 @@ const LAMBDA_GRID = [0.0; 10.0 .^ (-12:1:-2)]
 # ---------------------------------------------------------------- data
 const SXS_FILE = joinpath(HERE, "data", "sxs_bbh_0305.h5")
 
+# OpInf step 1: load the published snapshots (we do not solve the full-order model)
 """
     load_sxs(path = SXS_FILE; drop_m0 = true) -> (; t, X, dXdt, ell, m)
 
@@ -43,7 +55,7 @@ Load the strain written by `fetch_sxs.py`.
 
 - `t`:      times (length n_t), in units of M
 - `X`:      states x(t) = [Re h_lm; Im h_lm], size (2·n_modes, n_t)
-- `dXdt`:   their time derivatives, same layout
+- `dXdt`:   their time derivatives, same layout (used only by compare_discrete.jl)
 - `ell, m`: the (ℓ, m) of each mode, so row i of X is Re h for mode i and row n_modes + i is Im h
 
 With `drop_m0 = true` the m = 0 modes are left out. After merger they are dominated by the
@@ -68,12 +80,15 @@ function load_sxs(path = SXS_FILE; drop_m0 = true)
 end
 
 # ---------------------------------------------------------------- OpInf pieces
+# OpInf step 4: quadratic terms of the data matrix
 "The r(r+1)/2 distinct products x_i x_j (j ≤ i): x ⊗ x without the repeated entries."
 compact_kron(x) = [x[i] * x[j] for i in eachindex(x) for j in 1:i]
 
+# OpInf step 4: size of the data matrix
 "Number of unknowns per row of O, i.e. the number of columns of D."
 n_unknowns(r, quadratic) = quadratic ? r + r * (r + 1) ÷ 2 : r
 
+# OpInf step 4: data matrix D
 """
 OpInf data matrix D, one row per snapshot: [q̂ᵀ] for the linear model,
 [q̂ᵀ  compact_kron(q̂)ᵀ] for the quadratic one. `reduced_states` has one snapshot per column.
@@ -87,6 +102,7 @@ function data_matrix(reduced_states, quadratic)
     return hcat(linear_part, quadratic_part)
 end
 
+# OpInf step 5: least-squares solve
 "Tikhonov-regularized least squares min ‖D Oᵀ − R‖² + λ‖O‖², via Householder QR of [D; √λ I]."
 function solve_least_squares(D, R, λ)
     n_cols = size(D, 2)
@@ -97,8 +113,9 @@ function solve_least_squares(D, R, λ)
     return Matrix(Oᵀ')
 end
 
-"Right-hand side x̂ ↦ Â x̂ (+ Ĥ (x̂ ⊗ x̂)) of the learned ROM, with O = [Â Ĥ]."
-function rom_rhs(O, r, quadratic)
+# OpInf step 6: the learned ROM's step map
+"One step x̂_k ↦ x̂_(k+1) = Â x̂_k (+ Ĥ c(x̂_k)) of the learned discrete-time ROM, with O = [Â Ĥ]."
+function rom_step(O, r, quadratic)
     Â = O[:, 1:r]
     if !quadratic
         return x̂ -> Â * x̂
@@ -107,48 +124,49 @@ function rom_rhs(O, r, quadratic)
     return x̂ -> Â * x̂ + Ĥ * compact_kron(x̂)
 end
 
+# OpInf step 6: step the learned ROM forward
 """
-RK4 from `x0` over `times`, with `substeps` steps per interval. Returns the state at each time,
-one per column. If the state blows up (non-finite or norm ≥ `max_norm`), the integration stops
-and the remaining columns stay NaN.
+Apply `step` to `x0` `n_steps` times. Returns the n_steps + 1 states, one per column (the first is
+`x0`). If the state blows up (non-finite or norm ≥ `max_norm`), stepping stops and the remaining
+columns stay NaN.
 """
-function integrate(rhs, x0, times; substeps = 5, max_norm = Inf)
-    states = fill(NaN, length(x0), length(times))
+function iterate_rom(step, x0, n_steps; max_norm = Inf)
+    states = fill(NaN, length(x0), n_steps + 1)
     x = copy(x0)
     states[:, 1] = x
-    for k in 2:length(times)
-        dt = (times[k] - times[k-1]) / substeps
-        for _ in 1:substeps
-            k1 = rhs(x); k2 = rhs(x + dt/2*k1); k3 = rhs(x + dt/2*k2); k4 = rhs(x + dt*k3)
-            x = x + dt/6*(k1 + 2k2 + 2k3 + k4)
-        end
+    for k in 1:n_steps
+        x = step(x)
         blew_up = !all(isfinite, x) || norm(x) >= max_norm
         if blew_up
             return states
         end
-        states[:, k] = x
+        states[:, k+1] = x
     end
     return states
 end
 
+# OpInf step 6: error measures
 "‖A − B‖ / ‖B‖, or Inf if A contains NaN (a ROM that blew up)."
 relative_error(A, B) = any(isnan, A) ? Inf : norm(A - B) / norm(B)
 
 "Relative error of each column (time) separately."
 relative_error_per_time(A, B) = [norm(A[:, k] - B[:, k]) / norm(B[:, k]) for k in axes(B, 2)]
 
-"Learn O = [Â Ĥ] at a given λ from the snapshots in `snapshot_idx`."
-function fit_operators(V, X, dXdt, snapshot_idx, quadratic, λ)
-    D = data_matrix(V' * X[:, snapshot_idx], quadratic)
-    R = (V' * dXdt[:, snapshot_idx])'
+# OpInf steps 3–5: project the data, build D and R, solve for O
+"Learn O = [Â Ĥ] of x̂_(k+1) = Â x̂_k (+ Ĥ c(x̂_k)) at a given λ from the consecutive snapshots in `snapshot_idx`."
+function fit_operators(V, X, snapshot_idx, quadratic, λ)
+    reduced = V' * X[:, snapshot_idx]
+    D = data_matrix(reduced[:, 1:end-1], quadratic)     # current states
+    R = Matrix(reduced[:, 2:end]')                      # next states
     return solve_least_squares(D, R, λ)
 end
 
+# OpInf step 5: choose λ (runs step 6 on a held-out part of the training window)
 """
 Choose λ using the training window only: fit on the first 75 % of it, run the ROM through the
 whole window, and keep the λ with the smallest error on the held-out last 25 %.
 """
-function choose_lambda(V, X, dXdt, t, train_idx, r, quadratic, λ_grid)
+function choose_lambda(V, X, train_idx, r, quadratic, λ_grid)
     n_fit = round(Int, 0.75 * length(train_idx))
     fit_idx     = train_idx[1:n_fit]
     holdout_idx = train_idx[n_fit:end]
@@ -156,9 +174,9 @@ function choose_lambda(V, X, dXdt, t, train_idx, r, quadratic, λ_grid)
 
     best_err, best_λ = Inf, λ_grid[1]
     for λ in λ_grid
-        O = fit_operators(V, X, dXdt, fit_idx, quadratic, λ)
-        reduced_rom = integrate(rom_rhs(O, r, quadratic), V' * X[:, fit_idx[1]],
-                                t[fit_idx[1]:holdout_idx[end]]; max_norm)
+        O = fit_operators(V, X, fit_idx, quadratic, λ)
+        n_steps = holdout_idx[end] - fit_idx[1]
+        reduced_rom = iterate_rom(rom_step(O, r, quadratic), V' * X[:, fit_idx[1]], n_steps; max_norm)
         # reduced_rom starts at the first training snapshot, so its columns n_fit:end are
         # the times holdout_idx.
         holdout_err = relative_error(V * reduced_rom[:, n_fit:end], X[:, holdout_idx])
@@ -170,11 +188,12 @@ function choose_lambda(V, X, dXdt, t, train_idx, r, quadratic, λ_grid)
 end
 
 # ---------------------------------------------------------------- one experiment
+# OpInf steps 2–6 for each r: the whole method on one train/predict split
 """
 Train linear or quadratic OpInf ROMs on `train_idx` for each r in `r_values`, predict over
 `predict_idx`, log a table, and return one named tuple of results per r.
 """
-function run_experiment(name, t, X, dXdt, train_idx, predict_idx, r_values, quadratic; λ_grid = LAMBDA_GRID)
+function run_experiment(name, t, X, train_idx, predict_idx, r_values, quadratic; λ_grid = LAMBDA_GRID)
     model = quadratic ? "quadratic" : "linear"
     logln("\n== $name, $model model ==")
     logln(@sprintf("train t ∈ [%.1f, %.1f] (%d snapshots), predict t ∈ (%.1f, %.1f]",
@@ -191,12 +210,12 @@ function run_experiment(name, t, X, dXdt, train_idx, predict_idx, r_values, quad
             continue
         end
         V = pod_modes[:, 1:r]
-        λ = choose_lambda(V, X, dXdt, t, train_idx, r, quadratic, λ_grid)
-        O = fit_operators(V, X, dXdt, train_idx, quadratic, λ)
-        κ = cond(data_matrix(V' * X[:, train_idx], quadratic))
+        λ = choose_lambda(V, X, train_idx, r, quadratic, λ_grid)
+        O = fit_operators(V, X, train_idx, quadratic, λ)
+        κ = cond(data_matrix(V' * X[:, train_idx[1:end-1]], quadratic))
 
         max_norm = 10 * maximum(norm.(eachcol(X[:, window_idx]))) # mult by 10 for a little extra safety
-        X_rom = V * integrate(rom_rhs(O, r, quadratic), V' * X[:, train_idx[1]], t[window_idx]; max_norm)
+        X_rom = V * iterate_rom(rom_step(O, r, quadratic), V' * X[:, train_idx[1]], length(window_idx) - 1; max_norm)
         train_err   = relative_error(X_rom[:, 1:n_train], X[:, train_idx])
         predict_err = relative_error(X_rom[:, n_train:end], X[:, train_idx[end]:predict_idx[end]])
         X_predict = X[:, predict_idx]
@@ -210,6 +229,7 @@ function run_experiment(name, t, X, dXdt, train_idx, predict_idx, r_values, quad
 end
 
 # ---------------------------------------------------------------- QNM reference
+# Not an OpInf step: the physical reference value used to check the learned Â.
 # Remnant of SXS:BBH:0305 (Lev6 metadata.json): mass M_f = 0.95203, dimensionless spin χ_f = 0.69209.
 # Fundamental (ℓ, m, n) = (2, 2, 0) Kerr quasinormal mode from the fits of
 # Berti, Cardoso & Will, PRD 73, 064030 (2006), Table VIII:
@@ -220,16 +240,21 @@ function kerr_qnm_220(Mf = 0.95203, χ = 0.69209)
     return complex(-ωR / (2Q), ωR)   # growth rate of the state: x ∝ e^{(−ω_I ± i ω_R) t}
 end
 
-"Eigenvalue of the learned Â = O[:, 1:r] closest to `target`."
-function closest_eigenvalue(O, r, target)
-    eigenvalues = eigvals(O[:, 1:r])
-    return eigenvalues[argmin(abs.(eigenvalues .- target))]
+# After OpInf step 5: inspect the learned Â
+"""
+Continuous-time rate closest to `target` among the eigenvalues of the learned Â = O[:, 1:r]:
+each discrete-time eigenvalue μ is converted to λ = log(μ) / Δt (principal branch).
+"""
+function closest_eigenvalue(O, r, target, dt)
+    rates = log.(complex.(eigvals(O[:, 1:r]))) ./ dt
+    return rates[argmin(abs.(rates .- target))]
 end
 
 # ---------------------------------------------------------------- main
 if abspath(PROGRAM_FILE) == @__FILE__
 LOG_FILE[] = open(joinpath(OUTDIR, "sxs_log.txt"), "w")
-t, X, dXdt, ell, m = load_sxs()
+t, X, _, ell, m = load_sxs()
+snapshot_spacing = t[2] - t[1]        # Δt of the discrete-time models
 n_modes = length(ell)
 row_h22 = findfirst((ell .== 2) .& (m .== 2))          # row of Re h22 in X; Im h22 is row n_modes + row_h22
 amplitude_h22 = hypot.(X[row_h22, :], X[n_modes + row_h22, :])
@@ -241,6 +266,8 @@ logln("SXS:BBH:0305 Lev6 strain (doi:10.26138/SXS:BBH:0305), Δt = $(t[2]-t[1]) 
       "peak of |h22| at t_peak = $(round(t_peak, digits=1)) M")
 logln("State: the $(n_modes) modes with m ≠ 0 (ℓ = 2..8), as [Re; Im] ∈ R^$(2n_modes). ",
       "Errors are relative 2-norm errors over the sphere.")
+logln("Discrete-time OpInf: x̂_(k+1) = Â x̂_k (+ Ĥ c(x̂_k)) at Δt = $(snapshot_spacing) M; ",
+      "QNM rates are log(μ)/Δt of the eigenvalues μ of Â.")
 logln("λ is chosen from training data only (fit on the first 75 % of the window, forecast the last 25 %).")
 
 # memory (m = 0) modes, reported but not modelled
@@ -257,13 +284,13 @@ logln(@sprintf("Kerr QNM (2,2,0) for the remnant: %.4f %+.4fi", real(qnm), imag(
 # ---- 1. Ringdown: train 20–50 M after the peak, predict to 80 M after the peak
 ringdown_train   = time_window(t_peak + 20, t_peak + 50)
 ringdown_predict = time_window(t_peak + 50.5, t_peak + 80)
-ringdown_linear    = run_experiment("Ringdown", t, X, dXdt, ringdown_train, ringdown_predict, 2:2:20, false)
-ringdown_quadratic = run_experiment("Ringdown", t, X, dXdt, ringdown_train, ringdown_predict, 2:2:8, true)
+ringdown_linear    = run_experiment("Ringdown", t, X, ringdown_train, ringdown_predict, 2:2:20, false)
+ringdown_quadratic = run_experiment("Ringdown", t, X, ringdown_train, ringdown_predict, 2:2:8, true)
 
 logln("\nLearned Â eigenvalue closest to the Kerr QNM (linear model, ringdown window above):")
 logln(@sprintf("%4s %22s %12s", "r", "eigenvalue", "rel. diff"))
 for result in ringdown_linear
-    eigenvalue = closest_eigenvalue(result.O, result.r, qnm)
+    eigenvalue = closest_eigenvalue(result.O, result.r, qnm, snapshot_spacing)
     logln(@sprintf("%4d %10.4f %+.4fi %12.2e", result.r, real(eigenvalue), imag(eigenvalue),
                    abs(eigenvalue - qnm) / abs(qnm)))
 end
@@ -279,8 +306,8 @@ sweep_eigenvalues = map(start_offsets) do offset
     pod_modes = svd(X[:, train_idx]).U
     eigenvalues = map(sweep_r_values) do r
         V = pod_modes[:, 1:r]
-        λ = choose_lambda(V, X, dXdt, t, train_idx, r, false, LAMBDA_GRID)
-        closest_eigenvalue(fit_operators(V, X, dXdt, train_idx, false, λ), r, qnm)
+        λ = choose_lambda(V, X, train_idx, r, false, LAMBDA_GRID)
+        closest_eigenvalue(fit_operators(V, X, train_idx, false, λ), r, qnm, snapshot_spacing)
     end
     logln(@sprintf("%12d %10.4f %+.4fi %10.2e %10.4f %+.4fi %10.2e", offset,
                    real(eigenvalues[1]), imag(eigenvalues[1]), abs(eigenvalues[1] - qnm) / abs(qnm),
@@ -291,8 +318,8 @@ end
 # ---- 3. Inspiral: train on [3300, 3500] M, predict [3500, 3600] M (merger is at ≈ 3692 M)
 inspiral_train   = time_window(3300, 3500)
 inspiral_predict = time_window(3500.5, 3600)
-inspiral_linear    = run_experiment("Inspiral", t, X, dXdt, inspiral_train, inspiral_predict, 2:2:12, false)
-inspiral_quadratic = run_experiment("Inspiral", t, X, dXdt, inspiral_train, inspiral_predict, 2:2:10, true)
+inspiral_linear    = run_experiment("Inspiral", t, X, inspiral_train, inspiral_predict, 2:2:12, false)
+inspiral_quadratic = run_experiment("Inspiral", t, X, inspiral_train, inspiral_predict, 2:2:10, true)
 
 # ---------------------------------------------------------------- figures
 best_prediction(results) = results[argmin([result.predict_err for result in results])]

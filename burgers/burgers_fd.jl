@@ -3,7 +3,10 @@
 #   u_t + u u_x = ν u_xx,   x ∈ [x_min, x_max],  t ∈ [0, t_max]
 #   u(x, 0) = u0(x),   u(x_min, t) = uL,   u(x_max, t) = uR
 #
-# Space: 2nd-order centered differences.  Time: explicit RK4.
+# Space: 2nd-order centered differences.  Time: implicit midpoint, one step per snapshot, so
+# that consecutive snapshots satisfy (x_(k+1) - x_k)/Δt = f((x_k + x_(k+1))/2) exactly and the
+# discrete-time OpInf fit can match the step relation exactly. Explicit RK4 (CFL-limited substeps)
+# is kept as `integrator = :rk4` for the continuous-time comparison scripts.
 # Change the problem by editing `default_params` below, or from another script:
 #
 #   include("burgers_fd.jl")
@@ -11,7 +14,7 @@
 #
 # Run directly with:  julia burgers_fd.jl
 
-using JLD2, Plots
+using JLD2, Plots, LinearAlgebra
 
 # ------------------------------------------------------------------ parameters
 const default_params = (
@@ -24,7 +27,8 @@ const default_params = (
     u0      = x -> sin(π * x),      # initial condition
     uL      = 0.0,                  # Dirichlet BC at x_min
     uR      = 0.0,                  # Dirichlet BC at x_max
-    cfl     = 0.4,                  # safety factor on the explicit time-step limit
+    integrator = :implicit_midpoint, # :implicit_midpoint (step = save_dt) or :rk4 (CFL-limited substeps)
+    cfl     = 0.4,                  # RK4 only: safety factor on the explicit time-step limit
     outdir  = joinpath(@__DIR__, "output"),   # where outputs go
     name    = "burgers",            # output file prefix
     make_plot = true,
@@ -33,6 +37,7 @@ const default_params = (
 )
 
 # ------------------------------------------------------------------ spatial operator
+# OpInf step 1 (full-order model); also gives the exact time derivatives used in step 3
 """
     burgers_rhs!(du, u, ν, dx)
 
@@ -51,7 +56,55 @@ function burgers_rhs!(du, u, ν, dx)
     return du
 end
 
+"""
+    burgers_jacobian(u, ν, dx)
+
+Jacobian of the semi-discrete right-hand side at u: tridiagonal, boundary rows zero.
+"""
+function burgers_jacobian(u, ν, dx)
+    n_points = length(u)
+    lower = zeros(n_points - 1)      # entry (i, i-1)
+    diagonal = zeros(n_points)
+    upper = zeros(n_points - 1)      # entry (i, i+1)
+    for i in 2:n_points-1
+        diagonal[i] = -2ν / dx^2 - (u[i+1] - u[i-1]) / (2dx)
+        upper[i] = ν / dx^2 - u[i] / (2dx)
+        lower[i-1] = ν / dx^2 + u[i] / (2dx)
+    end
+    return Tridiagonal(lower, diagonal, upper)
+end
+
 # ------------------------------------------------------------------ time integration
+# Used in OpInf step 1 (full-order model) and step 6 (integrating the ROM)
+"Solve G(y) = 0 by Newton's method from y0; `jacobian_of_G(y)` gives dG/dy."
+function newton(G, jacobian_of_G, y0; tolerance = 1e-13, max_iterations = 30)
+    y = copy(y0)
+    for _ in 1:max_iterations
+        residual = G(y)
+        if norm(residual) <= tolerance * (1 + norm(y))
+            return y
+        end
+        y = y - jacobian_of_G(y) \ residual
+        if !all(isfinite, y)
+            return y
+        end
+    end
+    return y
+end
+
+"""
+    implicit_midpoint_step(x, dt, f, jacobian)
+
+One implicit-midpoint step of dx/dt = f(x): the y with (y - x)/dt = f((x + y)/2), by Newton
+from a forward-Euler guess. `jacobian(z)` is the Jacobian of f at z. The method is A-stable and
+conserves quadratic invariants, and keeps the step relation quadratic in the midpoint.
+"""
+function implicit_midpoint_step(x, dt, f, jacobian)
+    G(y) = y - x - dt * f((x + y) / 2)
+    jacobian_of_G(y) = I - (dt / 2) * jacobian((x + y) / 2)
+    return newton(G, jacobian_of_G, x + dt * f(x))
+end
+
 """
     rk4_step!(u, dt, rhs!, k1, k2, k3, k4, stage)
 
@@ -66,11 +119,12 @@ function rk4_step!(u, dt, rhs!, k1, k2, k3, k4, stage)
     return u
 end
 
+# OpInf step 1: collect snapshots
 """
     solve_burgers(p) -> (; xs, ts, U, dUdt, dt)
 
 U[:, k] is the solution at ts[k]; dUdt[:, k] is the exact semi-discrete time
-derivative there; dt is the RK4 step used.
+derivative there; dt is the time step used (= save_dt for implicit midpoint).
 """
 function solve_burgers(p)
     xs = collect(range(p.x_min, p.x_max, length = p.N))
@@ -79,10 +133,8 @@ function solve_burgers(p)
     u = p.u0.(xs)
     u[1], u[end] = p.uL, p.uR
 
-    # explicit stability: diffusion dt ≤ dx²/(2ν), advection dt ≤ dx/max|u|.
     # For Burgers with Dirichlet BCs, max|u| never exceeds its initial/boundary value.
     max_speed = max(maximum(abs, u), abs(p.uL), abs(p.uR), eps())
-    dt_stable = min(dx^2 / (2p.ν), dx / max_speed)
 
     # centered advection oscillates if the cell Péclet number max_speed·dx/ν exceeds 2
     peclet = max_speed * dx / p.ν
@@ -95,23 +147,37 @@ function solve_burgers(p)
     if !isapprox(n_intervals * p.save_dt, p.t_max; rtol = 1e-10)
         error("t_max must be a multiple of save_dt")
     end
-    steps_per_snapshot = ceil(Int, p.save_dt / (p.cfl * dt_stable))
+    if p.integrator == :implicit_midpoint
+        steps_per_snapshot = 1         # every step is a snapshot
+    elseif p.integrator == :rk4
+        # explicit stability: diffusion dt ≤ dx²/(2ν), advection dt ≤ dx/max|u|
+        dt_stable = min(dx^2 / (2p.ν), dx / max_speed)
+        steps_per_snapshot = ceil(Int, p.save_dt / (p.cfl * dt_stable))
+    else
+        error("unknown integrator $(p.integrator)")
+    end
     dt = p.save_dt / steps_per_snapshot
 
     ts   = collect(range(0.0, p.t_max, length = n_intervals + 1))
     U    = zeros(p.N, n_intervals + 1)
     dUdt = zeros(p.N, n_intervals + 1)
     rhs!(du, v) = burgers_rhs!(du, v, p.ν, dx)
+    f(v) = burgers_rhs!(similar(v), v, p.ν, dx)
+    jacobian(v) = burgers_jacobian(v, p.ν, dx)
     k1, k2, k3, k4, stage = (similar(u) for _ in 1:5)
 
     U[:, 1] .= u
     rhs!(view(dUdt, :, 1), u)
     for n in 1:n_intervals
-        for _ in 1:steps_per_snapshot
-            rk4_step!(u, dt, rhs!, k1, k2, k3, k4, stage)
+        if p.integrator == :implicit_midpoint
+            u = implicit_midpoint_step(u, dt, f, jacobian)
+        else
+            for _ in 1:steps_per_snapshot
+                rk4_step!(u, dt, rhs!, k1, k2, k3, k4, stage)
+            end
         end
         if !all(isfinite, u)
-            error("solution blew up at t = $(ts[n+1]); reduce cfl")
+            error("solution blew up at t = $(ts[n+1])")
         end
         U[:, n+1] .= u
         rhs!(view(dUdt, :, n+1), u)
@@ -120,6 +186,7 @@ function solve_burgers(p)
 end
 
 # ------------------------------------------------------------------ outputs
+# OpInf step 1: save the snapshots for the later steps
 "Save the solution to `<name>_data.jld2`, plus a snapshot plot and a GIF if requested."
 function save_outputs(p, xs, ts, U, dUdt, dt)
     mkpath(p.outdir)
@@ -151,6 +218,7 @@ function save_outputs(p, xs, ts, U, dUdt, dt)
     return datafile
 end
 
+# OpInf step 1: solve and save
 """
     run_burgers(p = default_params)
 

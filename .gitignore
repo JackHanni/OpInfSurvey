@@ -14,3 +14,6 @@ einstein/data/
 
 # Python bytecode
 __pycache__/
+
+# manim / manim-slides virtual environment for presentation/
+presentation/venv/

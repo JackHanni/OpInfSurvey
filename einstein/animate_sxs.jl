@@ -109,7 +109,7 @@ save_gif(animation, "sky_strain.gif"; fps = 20)
 println("2/5 ringdown_sky_rom.gif (fitting OpInf ROMs; this prints their table)")
 ringdown_train   = findall(t_peak + 20 .<= t .<= t_peak + 50)
 ringdown_predict = findall(t_peak + 50.5 .<= t .<= t_peak + 80)
-ringdown_results = run_experiment("Ringdown", t, X, dXdt, ringdown_train, ringdown_predict, 2:2:20, false)
+ringdown_results = run_experiment("Ringdown", t, X, ringdown_train, ringdown_predict, 2:2:20, false)
 best_rom = ringdown_results[argmin([result.predict_err for result in ringdown_results])]
 window_idx = ringdown_train[1]:ringdown_predict[end]
 h_true_sky = real.(Y_sky * h_modes[:, window_idx])
@@ -142,8 +142,8 @@ start_offsets = 0:1:30
 learned_spectra = map(start_offsets) do offset
     train_idx = findall(t_peak + offset .<= t .<= t_peak + offset + 30)
     V = svd(X[:, train_idx]).U[:, 1:qnm_r]
-    λ = choose_lambda(V, X, dXdt, t, train_idx, qnm_r, false, LAMBDA_GRID)
-    eigvals(fit_operators(V, X, dXdt, train_idx, false, λ)[:, 1:qnm_r])
+    λ = choose_lambda(V, X, train_idx, qnm_r, false, LAMBDA_GRID)
+    log.(complex.(eigvals(fit_operators(V, X, train_idx, false, λ)[:, 1:qnm_r]))) ./ (t[2] - t[1])   # continuous-time rates
 end
 closest_to_qnm = [spectrum[argmin(abs.(spectrum .- qnm))] for spectrum in learned_spectra]
 relative_diff = abs.(closest_to_qnm .- qnm) ./ abs(qnm)

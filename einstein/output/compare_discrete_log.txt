@@ -1,0 +1,69 @@
+Continuous-time vs discrete-time OpInf, SXS:BBH:0305, Δt = 0.5 M, t_peak = 3692.5 M
+Errors: relative 2-norm over all 140 components; 'predict' includes the last training snapshot, as in opinf_sxs.jl.
+
+== Ringdown, linear model ==
+   r |    λ cont      train    predict |    λ disc      train    predict
+   2 |   0.0e+00   8.72e-02   3.25e-01 |   1.0e-03   9.16e-02   2.78e-01
+   4 |   1.0e-05   5.52e-02   2.86e-01 |   1.0e-04   5.48e-02   2.51e-01
+   6 |   0.0e+00   3.30e-02   2.58e-01 |   1.0e-04   4.72e-02   2.25e-01
+   8 |   0.0e+00   1.48e-02   1.74e-01 |   1.0e-06   1.38e-02   1.25e-01
+  10 |   0.0e+00   1.22e-02   1.63e-01 |   1.0e-06   1.06e-02   1.22e-01
+  12 |   0.0e+00   8.66e-03   1.65e-01 |   1.0e-06   8.12e-03   1.02e-01
+  14 |   1.0e-06   9.22e-03   1.32e-01 |   1.0e-06   6.88e-03   9.58e-02
+  16 |   1.0e-07   3.74e-03   1.27e-01 |   1.0e-07   2.76e-03   1.05e-01
+  18 |   0.0e+00   3.42e-03   1.19e-01 |   1.0e-07   2.27e-03   9.64e-02
+  20 |   1.0e-08   1.53e-03   1.03e-01 |   1.0e-07   2.12e-03   9.56e-02
+
+== Ringdown, quadratic model ==
+   r |    λ cont      train    predict |    λ disc      train    predict
+   2 |   0.0e+00   8.33e-02   2.46e-01 |   1.0e-04   8.29e-02   2.29e-01
+   4 |   1.0e-09   4.31e-02   1.56e-01 |   1.0e-09   4.31e-02   1.51e-01
+   6 |   1.0e-12   2.23e-02   1.14e-01 |   1.0e-12   2.23e-02   1.14e-01
+   8 |   1.0e-12   1.27e-02   9.89e-02 |   1.0e-09   1.27e-02   9.47e-02
+
+Ringdown, linear model: learned eigenvalue closest to the Kerr QNM (-0.0858 + 0.5584im)
+   r |             continuous   rel diff |   discrete → log(μ)/Δt   rel diff
+   2 |    -0.0809 +0.5451i   2.52e-02 |    -0.0865 +0.5455i   2.29e-02
+   4 |    -0.0827 +0.5457i   2.32e-02 |    -0.0832 +0.5465i   2.15e-02
+   6 |    -0.0843 +0.5461i   2.20e-02 |    -0.0837 +0.5474i   1.98e-02
+   8 |    -0.0736 +0.5557i   2.22e-02 |    -0.0779 +0.5572i   1.41e-02
+  10 |    -0.0753 +0.5543i   2.00e-02 |    -0.0782 +0.5557i   1.43e-02
+  12 |    -0.0768 +0.5417i   3.35e-02 |    -0.0845 +0.5561i   4.64e-03
+  14 |    -0.0760 +0.5538i   1.92e-02 |    -0.0805 +0.5549i   1.13e-02
+  16 |    -0.0772 +0.5514i   1.96e-02 |    -0.0782 +0.5515i   1.82e-02
+  18 |    -0.0774 +0.5521i   1.85e-02 |    -0.0787 +0.5515i   1.76e-02
+  20 |    -0.0783 +0.5507i   1.90e-02 |    -0.0789 +0.5510i   1.79e-02
+
+Ringdown start-time sweep, linear model, 30 M training window: relative difference to the Kerr QNM
+start − t_peak |   cont r = 2   disc r = 2 |  cont r = 16  disc r = 16
+             0 |     2.18e-01     2.11e-01 |     1.53e-01     1.49e-01
+             5 |     1.53e-01     1.44e-01 |     9.59e-02     8.72e-02
+            10 |     9.28e-02     8.34e-02 |     5.81e-02     5.10e-02
+            15 |     4.98e-02     4.66e-02 |     3.41e-02     3.12e-02
+            20 |     2.52e-02     2.29e-02 |     1.96e-02     1.82e-02
+            25 |     1.38e-02     1.30e-02 |     1.29e-02     1.22e-02
+            30 |     7.87e-03     7.58e-03 |     8.09e-03     7.87e-03
+
+== Inspiral, linear model ==
+   r |    λ cont      train    predict |    λ disc      train    predict
+   2 |   0.0e+00   4.18e-01   9.66e-01 |   1.0e-03   4.13e-01   9.46e-01
+   4 |   1.0e-02   4.11e-01   9.42e-01 |   1.0e-03   4.12e-01   9.48e-01
+   6 |   1.0e-02   4.18e-01   9.39e-01 |   1.0e-03   4.12e-01   9.46e-01
+   8 |   1.0e-02   4.17e-01   9.39e-01 |   1.0e-03   4.12e-01   9.46e-01
+  10 |   1.0e-02   4.17e-01   9.39e-01 |   1.0e-03   4.12e-01   9.46e-01
+  12 |   1.0e-02   4.17e-01   9.39e-01 |   1.0e-03   4.12e-01   9.46e-01
+
+== Inspiral, quadratic model ==
+   r |    λ cont      train    predict |    λ disc      train    predict
+   2 |   0.0e+00   4.09e-01   9.77e-01 |   1.0e-03   4.05e-01   9.57e-01
+   4 |   1.0e-02   4.07e-01   9.70e-01 |   1.0e-03   4.03e-01   9.59e-01
+   6 |   1.0e-12   7.68e-03   3.93e-01 |   1.0e-12   7.68e-03   3.19e-01
+   8 |   1.0e-12   1.85e-03        Inf |   1.0e-12   1.84e-03   7.42e-01
+  10 |   1.0e-12   9.39e-04        Inf |   1.0e-12   9.31e-04        Inf
+
+== Summary: best prediction error (and its r) ==
+experiment             |         continuous |           discrete
+ringdown, linear       |   1.03e-01 (r = 20) |   9.56e-02 (r = 20)
+ringdown, quadratic    |   9.89e-02 (r =  8) |   9.47e-02 (r =  8)
+inspiral, linear       |   9.39e-01 (r =  6) |   9.46e-01 (r =  6)
+inspiral, quadratic    |   3.93e-01 (r =  6) |   3.19e-01 (r =  6)
