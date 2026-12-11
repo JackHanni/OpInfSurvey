@@ -89,8 +89,18 @@ x_k - U_r \tilde{x_k} &= (I - U_rU_r^T)x_k + U_rU_r^Tx_k - U_r\tilde{x_k} \\
 \end{align}
 $$
 
+**Bias from noise** We are interested in how noise injected into the snapshot matrix $X$ affects the fit operator $\hat{F}$. Let $X^~$ be $X + N$ where each entry of N is i.i.d. from $N(0, \sigma)$. Then there are two steps where noise enters: 1) From the calculation of the basis $U_r^~$, which comes from the SVD of $X^~$, so the subspace tilts, and 2) from the regression step, as the reduced least squares problem $Q_1^~ = \hat{F}Q_0^~$ is noisy on both sides, for $Q^~ = U_r^TX^~$ (switching notation because we can't do a hat and a tilde). We examine the error that enters via the regression step.
+
+$$
+\begin{align}
+\text{We have } 
+\end{align}
+$$
+
 TODO:
-- Compare $\hat{F}$ learned from noisy data (inject $\eta$ noise) to Galerkin projector. When $\hat{F}$ is symmetric, like $F$, what guarantees do we have about boundedness of error? What do we lose when $\hat{F}$ gets perturbed, or when it isn't symmetric?
-- Value of symmetrising?
-- Interested in describing error in extension in terms of mismatched bases, in regimes where the train bases are no longer sufficient.
-- Experiments: GAD type decomposition of the above relation for extension, where error comes from. Also under noise injection.
+- Consider noise bias from noisy snapshot X.
+- Re-order things to a sensible order.
+- Discuss geometric interpretation of error decomposition.
+- Figures: Geometric interpretation sum and decaying eigenvalues (plot or table)
+- Short note to discuss trade-off for choosing r. Larger means less projection error but more error from noise. Maybe inject noise and redo heat map thing.
+- Make notation make sense
