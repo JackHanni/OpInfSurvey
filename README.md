@@ -1,66 +1,85 @@
-# OpInfSurvey
+# OpInfBurger
 
-A survey of **Operator Inference (OpInf)** reduced-order models on PDEs of increasing difficulty,
-done as a numerical linear algebra course project at BYU.
+**Operator Inference (OpInf) through the lens of numerical linear algebra**: a numerical linear
+algebra course project at BYU (Jack Hanni, Jackson Pond).
 
-Every problem uses the same pipeline: get snapshots of the full solution (from our own solver, or
-published data for Einstein's equations), compute a POD basis with the SVD, learn the reduced operators by regularized least squares, then integrate
-the reduced model and compare. The focus is the linear algebra: how the least-squares problem
-behind OpInf is conditioned, solved and regularized, and when it recovers the operators that
-intrusive projection would give.
+OpInf builds a reduced-order model (ROM) without access to the full model's operators. It
+computes a POD basis from snapshots with the SVD, then fits the reduced operators by
+(regularized) linear least squares. This project studies that least-squares problem on three
+problems of increasing difficulty, around four questions:
 
-| Problem | Status | Model form | Folder |
+1. **Recovery.** With clean data, does OpInf reproduce the intrusive (Galerkin) operators?
+2. **Conditioning.** How does the condition number of the data matrix grow with the reduced
+   dimension $r$, and what drives it?
+3. **Regularization.** How should the Tikhonov parameter be chosen?
+4. **Robustness.** How do noise and the choice of $r$ affect ROM predictions beyond the training data?
+
+All models are **discrete in time**: OpInf fits the map from one reduced snapshot to the next, so
+no time derivatives are needed.
+
+The write-up is [`writeup/writeup.pdf`](writeup/writeup.pdf), and a manim slide deck is in
+[`presentation/`](presentation/).
+
+| Problem | Model form | Code | Main finding |
 |---|---|---|---|
-| Burgers' equation | Main study; analyses of all five project questions done | Quadratic | `burgers/`, `analysis/` |
-| Einstein's field equations (binary black hole, published SXS data) | Exploratory study done | Linear / quadratic | `einstein/` |
-| KdV, Navier–Stokes, NLS, Yang–Mills | Planned (see Roadmap) | | |
+| Heat equation (1D) | Linear | `heat_flow/` (Python) | OpInf recovers Galerkin exactly; the ROM is stable for every $r$; noise shrinks the learned eigenvalues |
+| Burgers' equation (1D) | Quadratic | `burgers/`, `analysis/` (Julia) | One trajectory makes the data matrix numerically rank-deficient; more initial conditions fix it |
+| Einstein's equations (binary black hole, published SXS data) | Linear / quadratic | `einstein/` (Julia) | The ringdown is linear and its learned spectrum contains the Kerr quasinormal mode; the inspiral's chirp defeats a fixed model form |
 
 ## The problems
 
+### Heat equation
+
+$u_t = \nu u_{ww}$ on $[-12, 12]$ with zero Dirichlet boundaries and a tent initial condition,
+discretized with centered differences ($J = 150$) and forward Euler, so $x_{k+1} = F x_k$ with
+$F$ symmetric. The `HeatFlow` class in `heat_flow/heat_flow.py` simulates it, fits the ROM
+$\hat x_{k+1} = \hat F \hat x_k$ with the POD basis of $X_0$, predicts beyond the training window
+and animates the comparison.
+
+**Findings:**
+- With clean data OpInf returns the Galerkin operator $U_r^\top F U_r$, up to rounding of
+  size $\kappa(\hat X_0)\,\epsilon$.
+- That operator is symmetric with eigenvalues inside $F$'s, so the ROM decays monotonically
+  for every $r$.
+- Prediction error splits exactly into a projection part and a reduced-dynamics part. The
+  projection part grows past the training window because the training basis stops fitting the
+  solution.
+- Noise in the snapshots acts as an implicit Tikhonov regularization: the learned operator is
+  approximately $\hat F\,\Sigma_r^2(\Sigma_r^2 + K\eta^2 I)^{-1}$. Weak modes collapse and the ROM
+  decays too fast, which suggests choosing $r$ so that $\sigma_r \gg \sqrt{K}\,\eta$.
+
 ### Burgers' equation
 
-The 1D viscous Burgers' equation
+$u_t + u u_w = \nu u_{ww}$ on $[0, 1]$, with $u(w, 0) = \sin(\pi w)$, zero Dirichlet boundaries and
+$\nu = 0.02$, discretized with centered differences on 201 points. It is stepped with the
+**implicit midpoint rule** at $\Delta t = 0.01$, one step per snapshot. Its step has the same
+quadratic form as the reduced model, so the only mismatch between data and model comes from the
+projection.
 
-$$
-u_t + u\,u_x = \nu\,u_{xx}, \qquad x \in [0, 1],\; t \in [0, T],
-$$
-
-with $u(x, 0) = \sin(\pi x)$, $u(0, t) = u(1, t) = 0$ and $\nu = 0.02$ by default. It is discretized
-with centered finite differences on 201 points and RK4 in time.
-
-The nonlinearity is exactly quadratic, so the OpInf model form
-$\dot{\hat q} = \hat A \hat q + \hat H (\hat q \otimes \hat q)$ matches the structure of the true
-POD-Galerkin reduced model.
-
-**Main finding** (`analysis/README.md`): the regression is limited by the training data, not the
-solver. With one trajectory, the data matrix reaches $\kappa(D) \approx 10^{13}$ at $r = 6$, and OpInf's
-accuracy levels off. Training on four initial conditions lowers $\kappa(D)$ by $10^{3}$ – $10^{11}$ and
-the prediction error at $r = 15$ from $4\times10^{-2}$ to $10^{-5}$.
+**Findings** (details in [`analysis/README.md`](analysis/README.md)):
+- **Recovery.** With re-projected data OpInf recovers Galerkin to about $10^{-13}$ for small $r$.
+  Projected snapshots land $O(1)$ away, because of the closure error.
+- **Conditioning.** The quadratic columns make $\kappa(D)$ reach $1.5\times10^{13}$ at $r = 6$
+  and pass $1/\epsilon$ at $r = 7$. Near-dependence of the columns causes this, not their scaling.
+- **Regularization.** Of GCV, the L-curve corner and a stability-based choice, only the
+  stability-based $\lambda$ gives a bounded ROM for every $r$.
+- **More data.** Training on four initial conditions lowers $\kappa(D)$ at $r = 15$ from
+  $10^{25}$ to $10^{16}$, and the prediction error from $5.6\times10^{-4}$ to $9\times10^{-6}$.
 
 ### Einstein's field equations: a binary black hole merger (published data)
 
-The vacuum Einstein equations $G_{\mu\nu} = 0$ for two black holes that spiral in and merge. We
-don't solve them: the solution is **SXS:BBH:0305** from the SXS catalog
-([doi:10.26138/SXS:BBH:0305](https://doi.org/10.26138/SXS:BBH:0305)), a published simulation of the
-GW150914-like system. The published solution is the gravitational-wave strain on the sphere,
+We don't solve Einstein's equations. The data is the published simulation **SXS:BBH:0305**
+([doi:10.26138/SXS:BBH:0305](https://doi.org/10.26138/SXS:BBH:0305)), a GW150914-like merger. The
+state is the real and imaginary parts of the 70 spin-weighted spherical-harmonic modes $h_{\ell m}$
+with $2 \le \ell \le 8$ and $m \ne 0$, so $x \in \mathbb{R}^{140}$.
 
-$$
-h(t, \theta, \phi) = \sum_{\ell \ge 2} \sum_{|m| \le \ell} h_{\ell m}(t)\, {}_{-2}Y_{\ell m}(\theta, \phi),
-$$
-
-with 77 modes ($\ell = 2, \dots, 8$). The OpInf state is $x = [\mathrm{Re} h_{\ell m}; \mathrm{Im} h_{\ell m}]$
-for the 70 modes with $m \ne 0$ ($x \in \mathbb{R}^{140}$). We train on one time window, predict
-forward, and compare with the published solution.
-
-**Main findings** (`einstein/README.md`):
-- **Ringdown** (after merger) is linear dynamics, and a linear OpInf model fits it. The learned
-  $\hat A$ contains the remnant black hole's quasinormal-mode frequency, matching the Kerr value to
-  0.8–2 %, and the match improves as training starts later after merger.
-- **Inspiral** (before merger) chirps: frequency and amplitude grow together. A linear model can't
-  represent this. A quadratic model at $r = 6$ fits training to 0.8 % but predicts only ~40 M ahead
-  within 5 %.
-- As with Burgers', the quadratic data matrix with one trajectory is badly conditioned:
-  $\kappa(D) \ge 4\times10^{10}$ at $r = 8$.
+**Findings** (details in [`einstein/README.md`](einstein/README.md)):
+- **Ringdown.** It is linear dynamics. The learned $\hat A$'s eigenvalue closest to the Kerr
+  $(2,2,0)$ quasinormal mode matches it to 0.5–2.3 % for every $r$, and the match improves the
+  later training starts after the merger.
+- **Inspiral.** It chirps, which no linear model can represent. The quadratic model does best at
+  $r = 6$ (prediction error 0.32) and blows up at $r = 10$, while $\kappa(D)$ grows from
+  $5\times10^8$ to $4\times10^{11}$.
 
 `einstein/README.md` starts with a crash course on modeling Einstein's equations and on what the
 catalog publishes, for readers who know numerical PDEs but not general relativity.
@@ -70,65 +89,98 @@ catalog publishes, for readers who know numerical PDEs but not general relativit
 Each folder keeps its code at the top level and everything it generates in `output/`.
 
 ```
-OpInfSurvey/
+OpInfBurger/
 ├── README.md
-├── docs/
-│   └── project_plan.html        project plan: questions, timeline, figures, risks, results so far
-├── burgers/                     Burgers' full-order model and reduced model
-│   ├── burgers_fd.jl            full-order solver (finite differences + RK4)
+├── writeup/                     the paper
+│   ├── writeup.typ              source (Typst)
+│   ├── writeup.pdf              compiled paper
+│   ├── refs.bib                 bibliography
+│   ├── linear_case.md           early draft of the heat section
+│   └── figures/                 figures made for the paper
+├── heat_flow/                   heat equation (Python)
+│   ├── heat_flow.py             HeatFlow class: FOM, OpInf fit, prediction, animation
+│   ├── compare.ipynb            studies: error vs dt / r / extension, projection error, noise
+│   ├── heat_flow_fd.jl          early Julia prototype of the solver
+│   └── *.mp4                    FOM vs ROM animations
+├── burgers/                     Burgers' full-order model and reduced model (Julia)
+│   ├── burgers_fd.jl            full-order solver (finite differences, implicit midpoint or RK4)
 │   ├── opInf.jl                 OpInf reduced model for one choice of r and λ
+│   ├── compare.jl               how far beyond training a ROM predicts, vs dt, r and extension
+│   ├── integrator_experiment.jl which FOM integrators keep the discrete OpInf fit exact
 │   ├── burgers_mol.jl           same PDE via MethodOfLines.jl (slow; kept for comparison)
-│   └── output/                  burgers_data.jld2, burgers.gif, burgers_snapshots.png,
-│                                burgers_rom.gif, burgers_mol_snapshots.png
-├── analysis/                    conditioning, solver, regularization and robustness studies (Burgers')
-│   ├── common.jl                shared helpers (data matrix, Galerkin operators, solvers, ROM)
-│   ├── run_all.jl               runs plan questions Q1–Q5 plus Q6 (more trajectories)
-│   ├── README.md                results table and a proof skeleton for the accuracy theory
-│   └── output/                  figures (q1_… to q6_…) and results.txt
-└── einstein/                    OpInf on a published binary-black-hole solution (SXS:BBH:0305)
-    ├── fetch_sxs.py             downloads the SXS data and exports plain HDF5 (needs `pip install sxs h5py`)
-    ├── opinf_sxs.jl             OpInf: ringdown and inspiral experiments, QNM check
-    ├── README.md                crash course, data, method, results
-    ├── data/                    downloaded data (gitignored; recreate with fetch_sxs.py)
-    └── output/                  figures and sxs_log.txt
+│   └── output/                  snapshot data (burgers_data.jld2), figures, animations, logs
+├── analysis/                    the four questions on Burgers' (Julia)
+│   ├── common.jl                shared helpers: data matrix, Galerkin operators, solvers, ROM
+│   ├── run_all.jl               runs every study and writes figures and results.txt
+│   ├── compare_discrete.jl      continuous-time vs discrete-time OpInf
+│   ├── README.md                results table
+│   └── output/                  figures (q1_… to q6_…), results.txt, logs
+├── einstein/                    OpInf on SXS:BBH:0305 (Julia, plus one Python download script)
+│   ├── fetch_sxs.py             downloads the SXS data and exports plain HDF5
+│   ├── opinf_sxs.jl             ringdown and inspiral experiments, QNM check
+│   ├── waveform_tools.jl        shared loading and waveform helpers
+│   ├── compare_discrete.jl      continuous-time vs discrete-time OpInf
+│   ├── animate_sxs.jl           sky maps, QNM convergence, test particles, chirp audio
+│   ├── animate_merger_3d.jl     3D merger animation
+│   ├── animate_merger_3d_opinf.jl  true vs linear vs quadratic OpInf, in 3D
+│   ├── export_inspiral_slide_data.jl  data for the presentation's inspiral slide
+│   ├── README.md                crash course, data, method, results
+│   ├── data/                    downloaded data (gitignored; recreate with fetch_sxs.py)
+│   └── output/                  figures, animations and logs
+├── presentation/                manim slide deck
+│   ├── MANIM.md                 notes on building the deck
+│   └── OpInf/
+│       ├── opinf_heat.py        the scenes (Part0Title … Part10Questions)
+│       ├── opinf.md             narration, one beat per visual beat
+│       ├── opinf_presentation.html  the rendered deck (single file, offline)
+│       ├── assets/              Einstein frames and figures used in the slides
+│       └── slides/, media/      manim-slides and manim render output
+└── docs/
+    └── project_plan.html        original project plan
 ```
 
 ## Requirements
 
-Julia ≥ 1.10 with:
-
-```julia
-using Pkg; Pkg.add(["JLD2", "Plots"])
-```
-
-`einstein/fetch_sxs.py` needs Python with `sxs` and `h5py` (download step only). `burgers/burgers_mol.jl` needs `MethodOfLines`,
-`ModelingToolkit`, `OrdinaryDiffEq` and `OrdinaryDiffEqBDF`.
+- **Julia ≥ 1.10** with `JLD2` and `Plots`:
+  ```julia
+  using Pkg; Pkg.add(["JLD2", "Plots"])
+  ```
+  `burgers/burgers_mol.jl` also needs `MethodOfLines`, `ModelingToolkit`, `OrdinaryDiffEq` and
+  `OrdinaryDiffEqBDF`.
+- **Python 3** with `numpy`, `scipy` and `matplotlib` for `heat_flow/`, plus `ffmpeg` for its
+  animations. `einstein/fetch_sxs.py` also needs `sxs` and `h5py` (download step only).
+- **Typst** to compile the paper.
+- **manim CE 0.19 and manim-slides 5.6**, plus a TeX install, to rebuild the presentation.
 
 ## Usage
 
 ```bash
-julia burgers/opInf.jl                   # Burgers' reduced model; prints its error, writes burgers_rom.gif
-julia burgers/burgers_fd.jl              # regenerate the Burgers' snapshot data (a few seconds)
+# Heat equation: open the notebook and run its cells
+jupyter notebook heat_flow/compare.ipynb
+
+# Burgers'
+julia burgers/opInf.jl                   # reduced model; prints its error, writes burgers_rom.gif
+julia burgers/burgers_fd.jl              # regenerate the snapshot data (a few seconds)
 julia analysis/run_all.jl                # all Burgers' analyses, ≈ 2 min
-python einstein/fetch_sxs.py             # Einstein: download the SXS solution (once)
-julia einstein/opinf_sxs.jl              # Einstein: OpInf on it, ≈ 1 min
+
+# Einstein
+python einstein/fetch_sxs.py             # download the SXS solution (once)
+julia einstein/opinf_sxs.jl              # OpInf experiments, ≈ 1 min
+
+# Paper
+typst compile --root . writeup/writeup.typ
 ```
 
-The Burgers' snapshot data and figures are in the repo, so `opInf.jl` runs straight after cloning.
-`burgers_fd.jl` writes to `burgers/output/`:
-
-- `burgers_data.jld2`: `xs`, `ts`, `U` (N × n_snapshots), `dUdt` (exact semi-discrete time derivatives), `ν`, `N`, `dt`, `save_dt`, `uL`, `uR`
-- `burgers_snapshots.png`: the solution at 11 times
-- `burgers.gif`: animation
+The Burgers' snapshot data and figures are in the repo, so `opInf.jl` runs straight after
+cloning. To rebuild the presentation, see "Running it" in
+[`presentation/MANIM.md`](presentation/MANIM.md).
 
 ### Changing the Burgers' problem
 
-All settings live in `default_params` at the top of `burgers/burgers_fd.jl`: ν, domain, grid size `N`,
-final time, snapshot spacing, initial condition, boundary values, output name, plot/GIF switches.
-The time step is chosen automatically from the diffusion and advection stability limits, and the
-solver warns if the grid is too coarse for ν (cell Péclet number > 2).
-
-To run a variant without editing the file:
+All settings live in `default_params` at the top of `burgers/burgers_fd.jl`: ν, domain, grid size
+`N`, final time, snapshot spacing, initial condition, boundary values, integrator
+(`:implicit_midpoint` or `:rk4`), output name and plot/GIF switches. To run a variant without
+editing the file:
 
 ```julia
 include("burgers/burgers_fd.jl")
@@ -137,25 +189,8 @@ out = run_burgers(merge(default_params, (ν = 0.01, N = 401, name = "nu0p01")))
 
 The `name` prefix keeps outputs from different runs separate.
 
-## Roadmap
-
-The full plan is in [`docs/project_plan.html`](docs/project_plan.html). The equations are ordered
-by how much they change the linear algebra:
-
-| Equation | Status | Model form | Main new challenge |
-|---|---|---|---|
-| Burgers' | Main study; analyses in `analysis/` | Quadratic | Baseline |
-| Einstein (binary black hole, SXS data) | Exploratory study in `einstein/` | Linear (ringdown), quadratic (inspiral) | Data-driven only; chirp isn't polynomial in h |
-| Korteweg–de Vries | Planned | Quadratic | Stiff $u_{xxx}$ term; slowly decaying singular values (solitons) |
-| Navier–Stokes (2D, vorticity form) | Planned | Quadratic | Large state; cheap SVD of a tall snapshot matrix |
-| Nonlinear Schrödinger | If time permits | Cubic | $D$ grows like $r^3$; conserved quantities |
-| Yang–Mills (classical SU(2)) | If time permits | Quadratic + cubic | Gauge freedom |
-
 ## Notes
 
 - Keep `N ≳ 1/ν` for Burgers'; smaller ν gives steeper fronts and needs a finer grid.
-- Use exact time derivatives (the saved `dUdt`) rather than finite differences of the snapshots when
-  fitting OpInf operators. They make the fit more accurate; they don't change the conditioning of
-  the data matrix, which depends only on the snapshots (see `analysis/README.md`).
-- `burgers/output/` is tracked in git. If you rerun `burgers_fd.jl` with new parameters, commit the
-  updated data and figures so they stay in sync with the code.
+- `burgers/output/` is tracked in git. If you rerun `burgers_fd.jl` with new parameters, commit
+  the updated data and figures so they stay in sync with the code.
