@@ -96,7 +96,7 @@ class HeatFlow:
         Find POD basis, fit discrete OpInf map u_hat_{k+1} = F_hat u_hat_k,
         i.e. F_hat \approx (I + A), which assumes linearity.
         """
-        U, s, Vt = np.linalg.svd(self.D, full_matrices=False)
+        U, s, Vt = np.linalg.svd(self.D[:, :-1], full_matrices=False)
         self.s, self.r = s, r
 
         self.Ur = U[:, :r]
