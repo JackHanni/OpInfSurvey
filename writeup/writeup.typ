@@ -163,11 +163,7 @@ Note that increasing $r$ shrinks $sigma_(r+1)$, but increases $sigma_1 / sigma_r
 
 *ROM stability.* We now consider the stability of the ROM solution. The ROM is given by $hat(x)_(k+1) = hat(F) hat(x)_k$, so $hat(x)_k = hat(F)^k hat(x)_0$. The ROM is stable if $norm(hat(x)_k)$ can't grow. Ideally it should shrink every step like the real heat equation does.
 
-By definition of the induced 2-norm, 
-$
-  norm(hat(x)_(k+1)) <= norm(hat(F))_2 norm(hat(x)_k) ==> norm(hat(x)_k) <= norm(hat(F))_2^k norm(hat(x)_0)
-$
-So the ROM solution is stable if $norm(hat(F))_2 <= 1$. Since $hat(F) = U_r^top F U_r$ is symmetric, it has an orthonormal eigenbasis, and so $norm(hat(F))_2 = max_i |lambda_i|$. Therefore $max_i |lambda_i(hat(F))| <= 1$ is sufficient to show that the ROM solution is stable. We show that this holds.
+By definition of the induced 2-norm, $norm(hat(x)_(k+1)) <= norm(hat(F))_2 norm(hat(x)_k)$, so the ROM solution is stable if $norm(hat(F))_2 <= 1$. Since $hat(F) = U_r^top F U_r$ is symmetric, it has an orthonormal eigenbasis, and so $norm(hat(F))_2 = max_i |lambda_i|$. Therefore $max_i |lambda_i(hat(F))| <= 1$ is sufficient to show that the ROM solution is stable. We show that this holds.
 
 Let $lambda$ be an eigenvalue of $hat(F)$ with unit eigenvector $y in RR^r$. Then 
 $
@@ -249,7 +245,9 @@ We generate our ground-truth data numerically by stepping the semi-discrete mode
 $
   dot(x) = f(x) = nu A x + H(x times.o x)
 $
-with the implicit midpoint rule (the reason for this choice is given after the recovery result),
+with the implicit midpoint rule, whose step has the same quadratic form as the reduced model below,
+so the only mismatch between data and model comes from the projection (one RK4 step of a
+quadratic $f$ has degree 16 in $x_k$ and would add a time-discretization mismatch),
 $
   (x_(k+1) - x_k) / (Delta t) = f(m_k), quad m_k = (x_k + x_(k+1)) / 2,
 $ <eq:midpoint>
@@ -303,15 +301,6 @@ Projected snapshots instead give rows $U_r^top f(m_k)$, with $f$ evaluated at th
 rather than at its projection $U_r U_r^top m_k = U_r hat(m)_k$. The difference (the closure error)
 is not of the form $hat(A) hat(m)_k + hat(H)(hat(m)_k times.o hat(m)_k)$, so no operators fit it
 exactly, and the least-squares solution moves away from Galerkin.
-
-*Note: Choice of integrator.* The argument above used @eq:midpoint to write the projected snapshots
-as $U_r^top f(m_k)$, so that their only mismatch with the model is the closure error. This needs
-the full model's step to have the same quadratic form as @eq:rom. One RK4 step of a quadratic $f$
-has degree 16 in $x_k$, so with RK4 data a quadratic fit would also absorb a time-discretization
-mismatch. In practice the integrator behind the data is unknown and the form is only approximate,
-but to test recovery we choose implicit midpoint, which matches exactly using only consecutive
-snapshots and $Delta t$. It is also A-stable, so $Delta t$ is set by accuracy. A continuous-time fit
-to RK4 data predicts with error $4 times 10^(-2)$; the discrete fit reaches $5 times 10^(-4)$.
 
 *Conditioning.* For heat, $kappa(D) = sigma_1 slash sigma_r$. The quadratic columns make Burgers'
 $kappa(D)$ grow much faster: $1.5 times 10^(13)$ at $r = 6$, against $sigma_1 slash sigma_6 =
@@ -435,7 +424,8 @@ closest to the black hole's fundamental ringing frequency (the Kerr $(2,2,0)$ qu
 *Inspiral.* We train on $t - t_"peak" in [-392.5, -192.5] M$ (401 snapshots) and predict to
 $-92.5 M$. The linear model has prediction error about $0.95$ for every $r$. The quadratic model does
 best at $r = 6$ ($0.32$), gets worse at $r = 8$ ($0.74$), and blows up at $r = 10$, while $kappa(D)$
-grows from $5 times 10^8$ to $4 times 10^(11)$ (@fig:einstein, right). At $r = 6$
+grows from $5 times 10^8$ to $4 times 10^(11)$ (@fig:einstein, right) and hold-out picks
+$lambda = 10^(-12)$, so the fit is barely regularized. At $r = 6$
 (@fig:inspiral-h22) the quadratic model follows the true signal through training and the first
 cycle after it, then loses amplitude; the linear model drifts out of phase within the first cycle.
 
@@ -469,12 +459,6 @@ it over a short window before it drifts.
   caption: [Inspiral, $r = 6$: $"Re" h_(22)$ of the true signal and of the linear and quadratic
     models, over the training window and past it (dashed line).],
 ) <fig:inspiral-h22>
-
-*Conditioning of the quadratic fit.* The conditioning story is similar to Burgers. One trajectory, and
-$p = r + r(r+1) slash 2$ columns that are all smooth functions of $t$. The hold-out method chooses
-$lambda = 10^(-12)$ for $r >= 6$, so the fit is barely regularized while $kappa(D)$ grows from
-$5 times 10^8$ to $4 times 10^(11)$. Iterating a quadratic operator can make the state blow up, as it does at
-$r = 10$.
 
 *What could make it work.* A change of variables can make the chirp simple: at leading order
 $omega^(-8 slash 3)$ decreases linearly in $t$ @maggiore2008, so in amplitude and frequency variables a
