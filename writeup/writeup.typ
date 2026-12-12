@@ -24,7 +24,8 @@
   #v(0.6em)
   Jack Hanni, Jackson Pond \
   Numerical Linear Algebra project, BYU \
-  #datetime.today().display("[month repr:long] [day], [year]")
+  #datetime.today().display("[month repr:long] [day], [year]") \
+  #link("https://github.com/JackHanni/OpInfSurvey")[#text(fill: blue.darken(20%))[`github.com/JackHanni/OpInfSurvey`]]
 ]
 
 #v(1em)
