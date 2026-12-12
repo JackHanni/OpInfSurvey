@@ -11,6 +11,7 @@
 #set heading(numbering: "1.1")
 #set math.equation(numbering: "(1)")
 #show figure.caption: set text(size: 9.5pt)
+#set figure(placement: auto)
 
 // Red marker for parts still to write. Search for "TODO" to find them all.
 #let todo(body) = text(fill: red.darken(15%))[*TODO:* #body]
@@ -118,7 +119,7 @@ $
   ).
 $
 Thus our "true" heat equation is a given symmetric linear map $F$, which is a stable
-discretization since #todo[lambda condition].
+discretization since $Delta t / Delta w^2 <= 1/2$.
 
 With the $K$ snapshots of @sec:opinf, we split $X$ into the matrices of current and next states,
 $X_0 = [x_1, dots, x_(K-1)]$ and $X_1 = [x_2, dots, x_K]$, so that $X_1 = F X_0$. We assume we do
@@ -136,16 +137,9 @@ $
 $
 Because the model is discrete in time, no time derivatives are needed. Transposed, it reads
 $hat(X)_0^top hat(F)^top = hat(X)_1^top$, which splits as in @sec:opinf into $r$ least-squares
-problems, one per column of $hat(F)^top$, each with $r$ unknowns (@fig:opinf-lstsq).
+problems, one per column of $hat(F)^top$, each with $r$ unknowns 
 
-#figure(
-  image("figures/opinf_lstsq.svg", width: 60%),
-  caption: [The least-squares problem for the discrete-time model: each column of
-    $hat(X)_1^top$ is fit as $hat(X)_0^top$ times the corresponding column of $hat(F)^top$.],
-) <fig:opinf-lstsq>
-
-*Relationship of $hat(F)$ to Galerkin projection given $F$.* Note that from
-$hat(X)_1 = hat(F) hat(X)_0$, the solution is given in closed form by
+*Recovery* Note that from $hat(X)_1 = hat(F) hat(X)_0$, the solution is given in closed form by
 $
   hat(F) &= hat(X)_1 hat(X)_0^+
     && "for" hat(X)_0^+ "the pseudoinverse of" hat(X)_0 \
@@ -159,51 +153,35 @@ $
   &= U_r^top F U_r
     && "since" V_r^top V_r = I "and" V_perp^top V_r = 0,
 $
-which is the intrusive Galerkin projection given $F$. Thus, with exact data, Operator Inference
-recovers the Galerkin projection.
+which is the intrusive Galerkin projection given $F$. Thus, with exact data, Operator Inference recovers the Galerkin projection from projected snapshots because the model is linear and the $U_perp$ drops out.
 
-*Truncation error.* In the spectral norm, the Eckart--Young bound of @sec:opinf reads
-$norm(X_0 - U_r U_r^top X_0)_2 = sigma_(r+1)$.
-
-*Conditioning of $X -> U_r$.* By the $sin Theta$ theorem of Wedin and Davis--Kahan,
+*Conditioning* There are two steps for which to consider conditioning. First, 
+$ X -> U_r $. Since the subspace which $U_r$ defines comes from the SVD of $X$, adding noise to $X$ "tilts" the subspace which $U_r$ spans. 
+By the $sin Theta$ theorem of Wedin and Davis--Kahan,
 $
   norm(sin Theta) <= norm(E) / (sigma_r - sigma_(r+1)),
 $
 so the subspace error is inversely proportional to the singular-value gap.
 
-#figure(
-  image("figures/sin_theta.svg", width: 60%),
-  caption: [Effect of the singular-value gap on subspace error.],
-) <fig:sin-theta>
+Secondly, we consider the conditioning of the linear solve, $hat(X)_0 -> hat(F)$. Least squares with
+$hat(X)_0 = Sigma_r V_r^top = U_r^top X_0$, $kappa(hat(X)_0) = sigma_1 / sigma_r$, and the residual is $0$. 
 
-*Conditioning of $hat(X)_0 -> hat(F)$.* Least squares with
-$hat(X)_0 = Sigma_r V_r^top = U_r^top X_0$, $kappa(hat(X)_0) = sigma_1 / sigma_r$, and the
-residual is $0$.
-- Central tradeoff: increasing $r$ shrinks $sigma_(r+1)$, but grows $sigma_1 / sigma_r$.
-- For the heat equation, the $sigma_i$ decay fast, so it bites early.
+Note that increasing $r$ shrinks $sigma_(r+1)$, but increases $sigma_1 / sigma_r$. This is a central tradeoff when choosing what $r$ to use.
 
-*Stability of algorithms.* The LAPACK SVD is backward stable, so combined with the conditioning,
-the forward error is $approx (epsilon_"mach" norm(X_0)) / (sigma_r - sigma_(r+1))$.
+*ROM stability.* TODO
 
-*Extension.* Let $tilde(x)_k$ be the ROM state predicted at step $k$. It is straightforward to split
-up the error by splitting the space into two via the orthogonal projector $U_r U_r^top$:
+*Prediction beyond training.* On the extension, prediction error of the ROM decomposes cleanly into two terms:
 $
-  x_k - U_r tilde(x)_k
-  &= (I - U_r U_r^top) x_k + U_r U_r^top x_k - U_r tilde(x)_k \
-  &= (I - U_r U_r^top) x_k + U_r (U_r^top x_k - tilde(x)_k).
+  norm(X - hat(X))^2 = norm(X - U_r U_r^top X)^2 + norm(U_r U_r^top X - hat(X))^2
 $
 
-#todo[compare $hat(F)$ learned from noisy data (inject $eta$ noise) to the Galerkin projector. When
-$hat(F)$ is symmetric, like $F$, what guarantees do we have about boundedness of the error? What do
-we lose when $hat(F)$ gets perturbed, or when it isn't symmetric?]
+Geometrically, it is straightforward to see that the difference between any FOM snapshot and its projection into the subspace spanned by the columns of $U_r$ is orthogonal to that subspace. The difference between the projected point and the ROM-predicted snapshot is in the subspace spanned by the columns of $U_r$, so the two form legs of a right triangle, so the above equation is by the Pythagorean Theorem.
 
-#todo[value of symmetrizing?]
+The projection error grows in the extension because the basis that was optimal for projecting the training snapshot matrix is not necessarily optimal for projecting the extended snapshot.
 
-#todo[describe the error in the extension in terms of mismatched bases, in regimes where the
-training bases are no longer sufficient.]
+*Noise.* We consider the effect of noise in $X$ on the fit $hat(F)$. Let $tilde(X) = X + N$, where X is the noiseless snapshot matrix and the entries of N are i.i.d. from $N(0, eta^2)$. Then there are two steps whereby noise enters $hat(F)$: 1) From the calculation of the basis $tilde(U)_r$, which comes from the SVD of $tilde(X)$, so the subspace tilts, and 2) from the regression step, as the reduced least squares problem $tilde(Q)_1 = hat(F)tilde(Q)_0$ is noisy on both sides, for $tilde(Q) = U_r^top tilde(X)$ (switching notation because we prefer not to do a hat and a tilde). We examine the error that enters via the regression step, and use the untilted basis $U_r$.
 
-#todo[experiments: GAD-type decomposition of the above relation for the extension, showing where
-the error comes from; also under noise injection.]
+We have $tilde(Q)_1 = tilde(F) tilde(Q)_0$. So $tilde(F) = tilde(Q)_1 tilde(Q)_0^top (tilde(Q)_0 tilde(Q)_0^top)^(-1)$ via the pseudo-inverse of $tilde(Q)_0$. By expanding and applying Slutzky's Theorem, we see that $tilde(F) approx hat(F) Sigma_r^2(Sigma_r^2 + m eta^2 I)^(-1)$. This means mode $i$ in the reduced evolution gets scaled by $frac(sigma_i^2, sigma_i^2 + m eta^2)$, so small modes collapse. This is essentially an undesired Tikhonov regularization that causes the ROM to decay too quickly and compoundingly. It has a small affect on modes where $sigma_i >> sqrt(K) eta$, so it gives the rule to choose $r$ so that $sigma_r >> sqrt(K) eta$.
 
 = Burgers' equation <sec:burgers>
 
@@ -454,4 +432,5 @@ low-order model could be exact. Training on several simulations (other mass rati
 would reduce $kappa(D)$, as more initial conditions did for Burgers. Constraining $hat(H)$ to be
 energy-preserving and stepping with implicit midpoint, as we did for Burgers, may also help bound the state.
 
+#pagebreak()
 #bibliography("refs.bib", style: "ieee")
