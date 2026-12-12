@@ -29,8 +29,6 @@
 
 #v(1em)
 
-#v(1em)
-
 // ================================================================== 1
 = Introduction
 
@@ -50,25 +48,26 @@ this project studies it from the point of view of numerical linear algebra:
 + *Conditioning.* How does the condition number of the data matrix grow with the reduced
   dimension $r$, and what drives it?
 + *Regularization.* How should the Tikhonov (regularization) parameter be chosen?
-+ *Robustness.* How do noise and the choice of $r$ affect FOM predictions beyond the training data?
++ *Robustness.* How do noise and the choice of $r$ affect ROM predictions beyond the training data?
 
 We start with the heat equation (@sec:heat), a linear problem where the OpInf model form is exact
 and errors can be traced to the projection alone. We then answer these questions on Burgers'
-equation (Section 4), whose quadratic nonlinearity makes the least-squares problem much harder,
-explain the answers with standard results on least squares (Section 5), and finally test the
-method on a much harder problem: a published solution of Einstein's equations for two merging
-black holes (Section 6).
+equation (@sec:burgers), whose quadratic nonlinearity makes the least-squares problem much harder,
+and finally test the method on a much harder problem: a published solution of Einstein's
+equations for two merging black holes (@sec:einstein).
 
 // ================================================================== 2
 = Operator Inference <sec:opinf>
 
 == Reduced basis
-Let $x(t) in RR^n$ be the FOM state and collect $K$ snapshots in
-$X = [x(t_1), dots, x(t_K)] in RR^(n times K)$. The ROM basis
+Let $x_k in RR^n$ be the FOM state at time step $k$ and collect $K$ snapshots in
+$X = [x_1, dots, x_K] in RR^(n times K)$, split into the matrices of current and next states,
+$X_0 = [x_1, dots, x_(K-1)]$ and $X_1 = [x_2, dots, x_K]$. The ROM basis
 $U_r in RR^(n times r)$ is formed by the first $r$ left singular vectors of $X$. By the
 Eckart--Young theorem, it is the best rank-$r$ subspace for the snapshots in the Frobenius norm,
 with projection error $norm(X - U_r U_r^top X)_F^2 = display(sum_(i > r)) sigma_i^2$. The reduced state is
-$hat(x) = U_r^top x in RR^r$.
+$hat(x) = U_r^top x in RR^r$, and the reduced data are $hat(X)_0 = U_r^top X_0$ and
+$hat(X)_1 = U_r^top X_1$.
 
 == Learning the reduced operators
 OpInf chooses the form of the reduced model: a sum of known functions of $hat(x)$, each multiplied
@@ -78,8 +77,9 @@ $
   min_(hat(O)) norm(D hat(O)^top - R)_F^2 + lambda norm(hat(O))_F^2,
 $ <eq:ls>
 where row $k$ of the data matrix $D$ holds the model's terms evaluated at the $k$-th reduced
-snapshot, and row $k$ of $R$ holds what the model should produce there (built from the next
-reduced state, @sec:heat and @sec:burgers).
+snapshot, and row $k$ of $R$ holds what the model should produce there. All our models are
+discrete in time, so $R$ is built from consecutive reduced states (@sec:heat and @sec:burgers)
+and no time derivatives are needed.
 
 The term with $lambda >= 0$ is Tikhonov regularization @hansen1998. It is needed
 when the unregularized problem has no unique or no reliable solution: when $D$ is underdetermined
@@ -95,17 +95,17 @@ $mat(D; sqrt(lambda) I)$ rather than the normal equations, which square $kappa(D
 // ================================================================== 3
 = Heat diffusion <sec:heat>
 
-We begin by considering a noise-free case for a reduced-order modeling problem that can be solved
+We begin by considering a reduced-order modeling problem that can be solved
 with a straightforward linear solve. We consider the 1D heat equation, given by
 $
-  u_t = k u_(w w),
+  u_t = nu u_(w w),
 $
 where $w$ is the spatial coordinate ($x$ is the discrete state). We generate our ground-truth data
 numerically via forward Euler:
 $
-  x_(k+1) = x_k + Delta t A x_k = F x_k
+  x_(k+1) = x_k + nu Delta t A x_k = F x_k
 $
-for $F = (I + Delta t A)$. $A$ is constructed such that $(A x_k)_i$ approximates the second spatial
+for $F = (I + nu Delta t A)$. $A$ is constructed such that $(A x_k)_i$ approximates the second spatial
 derivative at $w_i$ via central differences:
 $
   u_(w w)(w_i, t) approx (u(w_(i+1)) - 2 u(w_i) + u(w_(i-1))) / (Delta w^2)
@@ -119,27 +119,20 @@ $
   ).
 $
 Thus our "true" heat equation is a given symmetric linear map $F$, which is a stable
-discretization since $Delta t / Delta w^2 <= 1/2$.
+discretization since $(nu Delta t) / (Delta w^2) <= 1/2$.
 
-With the $K$ snapshots of @sec:opinf, we split $X$ into the matrices of current and next states,
-$X_0 = [x_1, dots, x_(K-1)]$ and $X_1 = [x_2, dots, x_K]$, so that $X_1 = F X_0$. We assume we do
-not know $F$ and infer a reduced model from the snapshots alone. We use the POD basis $U_r$ of
-@sec:opinf, computed from $X_0$, whose SVD splits as
+The snapshots of @sec:opinf then satisfy $X_1 = F X_0$. We assume we do not know $F$ and infer a
+reduced model from the snapshots alone. For heat we compute $U_r$ from $X_0$ rather than all of
+$X$, so that the recovery result below is exact. Its SVD splits as
 $
   X_0 = U_r Sigma_r V_r^top + U_perp Sigma_perp V_perp^top,
 $
-and the reduced data are $hat(X)_0 = U_r^top X_0 = Sigma_r V_r^top$ and $hat(X)_1 = U_r^top X_1$.
+so $hat(X)_0 = Sigma_r V_r^top$. Because the full model is linear, the reduced model is the
+linear map $hat(x)_(k+1) = hat(F) hat(x)_k$, and OpInf fits it by solving @eq:ls with
+$D = hat(X)_0^top$, $R = hat(X)_1^top$, $hat(O) = hat(F)$ and $lambda = 0$, that is,
+$min_G norm(G hat(X)_0 - hat(X)_1)_F$.
 
-Because the full model is linear and discrete in time, the reduced model is the linear map
-$hat(x)_(k+1) = hat(F) hat(x)_k$, and OpInf fits it by least squares,
-$
-  hat(F) = op("arg min", limits: #true)_(hat(F)) norm(hat(F) hat(X)_0 - hat(X)_1)_F.
-$
-Because the model is discrete in time, no time derivatives are needed. Transposed, it reads
-$hat(X)_0^top hat(F)^top = hat(X)_1^top$, which splits as in @sec:opinf into $r$ least-squares
-problems, one per column of $hat(F)^top$, each with $r$ unknowns 
-
-*Recovery* Note that from $hat(X)_1 = hat(F) hat(X)_0$, the solution is given in closed form by
+*Recovery.* Note that the least squares solution to $hat(X)_1 = hat(F) hat(X)_0$ is
 $
   hat(F) &= hat(X)_1 hat(X)_0^+
     && "for" hat(X)_0^+ "the pseudoinverse of" hat(X)_0 \
@@ -153,35 +146,96 @@ $
   &= U_r^top F U_r
     && "since" V_r^top V_r = I "and" V_perp^top V_r = 0,
 $
-which is the intrusive Galerkin projection given $F$. Thus, with exact data, Operator Inference recovers the Galerkin projection from projected snapshots because the model is linear and the $U_perp$ drops out.
+which is the intrusive Galerkin projection given $F$. Thus, with exact data, Operator Inference recovers the Galerkin projection from projected snapshots because the model is linear and the $U_perp$ term drops out.
 
-*Conditioning* There are two steps for which to consider conditioning. First, 
-$ X -> U_r $. Since the subspace which $U_r$ defines comes from the SVD of $X$, adding noise to $X$ "tilts" the subspace which $U_r$ spans. 
+*Conditioning.* There are two steps for which to consider conditioning. First, 
+$X -> U_r$. Since the subspace which $U_r$ defines comes from the SVD of $X_0$, adding noise to $X$ "tilts" the subspace which $U_r$ spans. 
 By the $sin Theta$ theorem of Wedin and Davis--Kahan,
 $
-  norm(sin Theta) <= norm(E) / (sigma_r - sigma_(r+1)),
+  norm(sin Theta) lt.tilde norm(E) / (sigma_r - sigma_(r+1)),
 $
-so the subspace error is inversely proportional to the singular-value gap.
+where $E$ is the perturbation $tilde(X) = X + E$, so the subspace error is bounded by a quantity inversely proportional to the singular-value gap.
 
 Secondly, we consider the conditioning of the linear solve, $hat(X)_0 -> hat(F)$. Least squares with
-$hat(X)_0 = Sigma_r V_r^top = U_r^top X_0$, $kappa(hat(X)_0) = sigma_1 / sigma_r$, and the residual is $0$. 
+$hat(X)_0 = Sigma_r V_r^top = U_r^top X_0$ gives $kappa(hat(X)_0) = sigma_1 / sigma_r$. 
 
 Note that increasing $r$ shrinks $sigma_(r+1)$, but increases $sigma_1 / sigma_r$. This is a central tradeoff when choosing what $r$ to use.
 
-*ROM stability.* TODO
+*ROM stability.* We now consider the stability of the ROM solution. The ROM is given by $hat(x)_(k+1) = hat(F) hat(x)_k$, so $hat(x)_k = hat(F)^k hat(x)_0$. The ROM is stable if $norm(hat(x)_k)$ can't grow. Ideally it should shrink every step like the real heat equation does.
 
-*Prediction beyond training.* On the extension, prediction error of the ROM decomposes cleanly into two terms:
+By definition of the induced 2-norm, 
 $
-  norm(X - hat(X))^2 = norm(X - U_r U_r^top X)^2 + norm(U_r U_r^top X - hat(X))^2
+  norm(hat(x)_(k+1)) <= norm(hat(F))_2 norm(hat(x)_k) ==> norm(hat(x)_k) <= norm(hat(F))_2^k norm(hat(x)_0)
+$
+So the ROM solution is stable if $norm(hat(F))_2 <= 1$. Since $hat(F) = U_r^top F U_r$ is symmetric, it has an orthonormal eigenbasis, and so $norm(hat(F))_2 = max_i |lambda_i|$. Therefore $max_i |lambda_i(hat(F))| <= 1$ is sufficient to show that the ROM solution is stable. We show that this holds.
+
+Let $lambda$ be an eigenvalue of $hat(F)$ with unit eigenvector $y in RR^r$. Then 
+$
+  lambda = y^top hat(F) y = y^top U_r^top F U_r y = z^top F z " for " z = U_r y " , with " norm(z) = norm(U_r y) = norm(y) = 1
+$
+Then, if $a$ gives the coordinates of $z$ in the eigenbasis of $F$ and $mu_j$ are the eigenvalues of $F$, then $z^top F z = sum_j mu_j a_j^2$, which is a weighted average of $F$'s eigenvalues, with weights $a_j^2 >= 0$ summing to one, since $z$ is a unit vector and $F$, being symmetric, has an orthonormal eigenbasis. Therefore $mu_(min)(F) <= lambda <= mu_(max)(F)$. By the stability condition $nu Delta t \/ Delta w^2 <= 1 \/ 2$, the eigenvalues of $F$ lie in $(-1, 1)$, so the eigenvalues of $hat(F)$ lie in the same range.
+
+Putting it all together,
+
+$
+  norm(hat(x)_(k+1)) <= norm(hat(F))_2 norm(hat(x)_k)
+= max_i |lambda_i(hat(F))| norm(hat(x)_k) <= max_j |mu_j| norm(hat(x)_k) < norm(hat(x)_k)
 $
 
-Geometrically, it is straightforward to see that the difference between any FOM snapshot and its projection into the subspace spanned by the columns of $U_r$ is orthogonal to that subspace. The difference between the projected point and the ROM-predicted snapshot is in the subspace spanned by the columns of $U_r$, so the two form legs of a right triangle, so the above equation is by the Pythagorean Theorem.
+Thus, with clean data, the heat ROM decays monotonically for *every* $r$ and every initial state. A stable symmetric FOM always gives a stable ROM under Galerkin projection, which noiseless OpInf recovers.
 
-The projection error grows in the extension because the basis that was optimal for projecting the training snapshot matrix is not necessarily optimal for projecting the extended snapshot.
+*Prediction beyond training.* On the extension, prediction error of the ROM decomposes cleanly into two terms, where $X$ now holds the extension snapshots:
+$
+  norm(X - X_"ROM")^2 = norm(X - U_r U_r^top X)^2 + norm(U_r U_r^top X - X_"ROM")^2
+$
 
-*Noise.* We consider the effect of noise in $X$ on the fit $hat(F)$. Let $tilde(X) = X + N$, where X is the noiseless snapshot matrix and the entries of N are i.i.d. from $N(0, eta^2)$. Then there are two steps whereby noise enters $hat(F)$: 1) From the calculation of the basis $tilde(U)_r$, which comes from the SVD of $tilde(X)$, so the subspace tilts, and 2) from the regression step, as the reduced least squares problem $tilde(Q)_1 = hat(F)tilde(Q)_0$ is noisy on both sides, for $tilde(Q) = U_r^top tilde(X)$ (switching notation because we prefer not to do a hat and a tilde). We examine the error that enters via the regression step, and use the untilted basis $U_r$.
+Geometrically, the difference between a FOM snapshot $x_k$ and its projection $U_r U_r^top x_k$
+is orthogonal to the subspace spanned by the columns of $U_r$. The ROM prediction $U_r hat(x)_k$
+lies in that subspace by construction, so the difference between the projected point and the ROM
+prediction lies in it too. Thus the two differences form the legs of a right triangle with the
+total error as its hypotenuse, and the equation above holds for each snapshot by the Pythagorean
+theorem. Summing over the columns gives it in the Frobenius norm.
 
-We have $tilde(Q)_1 = tilde(F) tilde(Q)_0$. So $tilde(F) = tilde(Q)_1 tilde(Q)_0^top (tilde(Q)_0 tilde(Q)_0^top)^(-1)$ via the pseudo-inverse of $tilde(Q)_0$. By expanding and applying Slutzky's Theorem, we see that $tilde(F) approx hat(F) Sigma_r^2(Sigma_r^2 + m eta^2 I)^(-1)$. This means mode $i$ in the reduced evolution gets scaled by $frac(sigma_i^2, sigma_i^2 + m eta^2)$, so small modes collapse. This is essentially an undesired Tikhonov regularization that causes the ROM to decay too quickly and compoundingly. It has a small affect on modes where $sigma_i >> sqrt(K) eta$, so it gives the rule to choose $r$ so that $sigma_r >> sqrt(K) eta$.
+The projection error grows in the extension because the basis that was optimal for projecting the training snapshot matrix is not necessarily optimal for projecting the extended snapshot (@fig:proj-error).
+
+#figure(
+  image("figures/proj_error.png", width: 100%),
+  caption: [Relative projection error of a sliding 151-snapshot window onto the training basis and
+    onto a basis from the extension's SVD ($r = 5$).],
+) <fig:proj-error>
+
+*Noise.* We consider the effect of noise in $X$ on the fit $hat(F)$. Let $tilde(X) = X + E$, where $X$ is the noiseless snapshot matrix and the entries of $E$ are i.i.d. from $cal(N)(0, eta^2)$. Then there are two steps whereby noise enters $hat(F)$: 1) From the calculation of the basis $tilde(U)_r$, which comes from the SVD of $tilde(X)$, so the subspace tilts, and 2) from the regression step, as the reduced least squares problem $tilde(Q)_1 = tilde(F)tilde(Q)_0$ is noisy on both sides, for $tilde(Q) = U_r^top tilde(X)$. We examine the error that enters via the regression step, and use the untilted basis $U_r$.
+
+We have $tilde(Q)_1 = tilde(F) tilde(Q)_0$. So $tilde(F) = tilde(Q)_1 tilde(Q)_0^top (tilde(Q)_0 tilde(Q)_0^top)^(-1)$ via the pseudo-inverse of $tilde(Q)_0$. By expanding and applying Slutsky's Theorem, we see that $tilde(F) approx hat(F) Sigma_r^2(Sigma_r^2 + K eta^2 I)^(-1)$. This means mode $i$ in the reduced evolution gets scaled by $frac(sigma_i^2, sigma_i^2 + K eta^2)$, so small modes collapse. This is essentially an undesired Tikhonov regularization that causes the ROM to decay too quickly and the error compounds over steps. It has a small effect on modes where $sigma_i >> sqrt(K) eta$, so it gives the rule to choose $r$ so that $sigma_r >> sqrt(K) eta$.
+@tab:noise-evals compares the predicted and measured eigenvalues, and @fig:noisy-traj shows the
+effect on prediction.
+
+#figure(
+  table(
+    columns: 4,
+    align: (center, right, right, right),
+    stroke: none,
+    table.hline(),
+    table.header([Mode], [Clean], [Noisy (mean $plus.minus$ sd)], [Predicted]),
+    table.hline(stroke: 0.5pt),
+    [1], [0.9999], [$0.9996 plus.minus 0.00003$], [0.9996],
+    [2], [0.9987], [$0.9962 plus.minus 0.0001$], [0.9962],
+    [3], [0.9959], [$0.9790 plus.minus 0.0008$], [0.9790],
+    [4], [0.9902], [$0.7852 plus.minus 0.0106$], [0.7904],
+    [5], [0.9561], [$0.3619 plus.minus 0.0310$], [0.3612],
+    table.hline(),
+  ),
+  caption: [Eigenvalues of $hat(F)$ from clean data, of $tilde(F)$ over 30 noise draws, and of
+    the prediction $hat(F) Sigma_r^2 (Sigma_r^2 + K eta^2 I)^(-1)$ ($r = 5$, $eta = 0.01$, clean
+    basis).],
+) <tab:noise-evals>
+
+#figure(
+  image("figures/noisy_noiseless_trajectories.png", width: 90%),
+  caption: [State norm of the FOM and of ROMs fit to clean and noisy snapshots ($r = 5$,
+    $eta = 0.01$; the noisy ROM's basis is also computed from noisy data), both started from the
+    clean final training state.],
+) <fig:noisy-traj>
 
 = Burgers' equation <sec:burgers>
 
@@ -332,7 +386,7 @@ has an eigenvalue of $+0.64$ at $r = 15$, so stability is not guaranteed.
 window from four different simulations with different initial conditions. This lowers $kappa(D)$ at $r = 15$
 from $1.3 times 10^(25)$ to $4.5 times 10^(16)$, and the prediction error from
 $5.6 times 10^(-4)$ to $9 times 10^(-6)$ on the original simulation.
-(Initial conditions: $u_0 = sin(pi w) + c sin(2 pi w)$, $c in {0, 0.5, -0.5, 0.25}$)
+(Initial conditions: $u_0 = sin(pi w) + c sin(2 pi w)$, $c in {0, 0.5, -0.5, 0.25}$.)
 
 #figure(
   grid(
@@ -345,14 +399,10 @@ $5.6 times 10^(-4)$ to $9 times 10^(-6)$ on the original simulation.
     snapshot data. Right: $kappa(D)$ against $r$.],
 ) <fig:burgers>
 
-= Einstein's Field Equations
+= Einstein's Field Equations <sec:einstein>
 We tried the Operator Inference approach on Einstein's Field Equations, aiming to learn a reduced-order
 model only from published simulation data. The chosen simulation was of a binary black hole merger @sxs0305 @boyle2019.
-We tried a linear and a quadratic reduced-order model
-$
-hat(x)_(k+1) = hat(A) hat(x)_k\
-hat(x)_(k+1) = hat(A) hat(x)_k + hat(H) (hat(x)_k times.o hat(x)_k).
-$
+We tried a linear and a quadratic reduced-order model.
 The first phase of the simulation is called the inspiral wherein the black holes are spiraling inward 
 toward each other. The second phase is called the ringdown, wherein the merged black hole settles into
 a stable configuration.
