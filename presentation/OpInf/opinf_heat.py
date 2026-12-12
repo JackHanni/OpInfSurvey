@@ -435,6 +435,19 @@ class OpInfBase(Slide):
 
 
 # ===========================================================================
+# Part 0: title slide
+# ===========================================================================
+class Part0Title(OpInfBase):
+    def construct(self):
+        title = Tex("Reduced Order Modeling and Operator Inference", font_size=54)
+        authors = Tex("Jack Hanni and Jackson Pond", font_size=36, color=GRAY_A)
+        VGroup(title, authors).arrange(DOWN, buff=0.6)
+        self.play(FadeIn(title), run_time=1.0)
+        self.play(FadeIn(authors), run_time=0.8)
+        self.wait(0.3)
+
+
+# ===========================================================================
 # Narration for sections 1 and 2 (Parts 1-8), ~90 s together, ~45 s each.
 #
 # Section 1: heat data -> snapshots -> SVD (Parts 1-4)
